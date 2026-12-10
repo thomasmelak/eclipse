@@ -1,0 +1,138 @@
+:root {
+	/* Rift valley road trip at dusk */
+	--night: #1b1033; /* the sky after sundown */
+	--dusk: #3b1f5c; /* the sky just before */
+	--paper: #fff3d6; /* postcards, tags, tickets */
+	--corona: #ffb627; /* the eclipse ring, marigold */
+	--van: #ff6b35; /* the camper van */
+	--lake: #2ec4b6; /* Langano */
+	--acacia: #3a7d44;
+	--ink: #1b1033;
+	--font-display: 'Shrikhand', 'Georgia', serif;
+	--font-body: 'Bricolage Grotesque', system-ui, sans-serif;
+	--radius: 18px;
+	--pop: 0 5px 0 var(--ink);
+	color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	margin: 0;
+	background: var(--night);
+	color: var(--paper);
+	line-height: 1.5;
+	font-family: var(--font-body);
+	-webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+	font-family: var(--font-display);
+	font-weight: 400;
+	text-wrap: balance;
+	line-height: 1.05;
+	margin: 0 0 0.5em;
+}
+
+a {
+	color: var(--corona);
+}
+
+/* Chunky festival buttons */
+.btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+	padding: 0.8rem 1.4rem;
+	border: 3px solid var(--ink);
+	border-radius: 999px;
+	background: var(--corona);
+	color: var(--ink);
+	font: 600 1rem var(--font-body);
+	text-decoration: none;
+	cursor: pointer;
+	box-shadow: var(--pop);
+	transition:
+		transform 0.12s ease,
+		box-shadow 0.12s ease;
+}
+.btn:hover {
+	transform: translateY(-2px);
+	box-shadow: 0 7px 0 var(--ink);
+}
+.btn:focus-visible,
+a:focus-visible,
+button:focus-visible {
+	outline: 3px solid var(--lake);
+	outline-offset: 3px;
+}
+.btn:active {
+	transform: translateY(4px);
+	box-shadow: 0 2px 0 var(--ink);
+}
+.btn:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+	transform: none;
+}
+.btn.ghost {
+	background: var(--paper);
+}
+.btn.danger {
+	background: var(--van);
+}
+
+/* Sticker cards */
+.card {
+	background: var(--paper);
+	color: var(--ink);
+	border: 3px solid var(--ink);
+	border-radius: var(--radius);
+	box-shadow: 0 10px 0 var(--ink);
+	padding: 1.5rem;
+}
+
+.field {
+	display: grid;
+	gap: 0.35rem;
+	font-weight: 700;
+}
+.field input,
+.field select {
+	font: 500 1rem var(--font-body);
+	padding: 0.75rem 1rem;
+	border: 3px solid var(--ink);
+	border-radius: 14px;
+	background: #fff;
+	color: var(--ink);
+}
+.field input:focus,
+.field select:focus {
+	outline: 4px solid var(--corona);
+	outline-offset: 1px;
+}
+
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		transition-duration: 0.01ms !important;
+	}
+}
