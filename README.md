@@ -13,8 +13,10 @@ Production build (Node server):
 
 ```sh
 npm run build
-node build
+ORIGIN=https://your-domain BOOKING_SECRET=some-long-random-string node build
 ```
+
+`ORIGIN` is required for form posts to pass SvelteKit's CSRF check. `BOOKING_SECRET` signs the cookie that remembers which bookings a browser has unlocked; without it a random one is made on each start, which signs everyone out on restart.
 
 ## Where things live
 
@@ -23,3 +25,10 @@ node build
 - `src/lib/config/edition.ts`: the current edition and the road trip stops.
 - `src/lib/3d/`: the journey scene and the reusable `CamperVan` mascot.
 - `src/lib/config/nav.ts`: top navigation; add a link here for each new section.
+
+## Booking management (rooms and tents)
+
+- `/bookings`: look up a booking with its reference and the email it was made with. The match unlocks that booking in a signed, http-only cookie, so a reference alone can't open someone else's booking.
+- `/bookings/[ref]`: see the stay, switch between rooms and tents, change dates and guests (with live availability and the price difference), or cancel with the refund shown up front.
+- Rules live in `src/lib/config/policy.ts` (changes close 3 days before check-in; 100% refund 14+ days out, 50% from 3 days, nothing after). These are starting values to confirm.
+- Demo bookings in dev: `ECL-LAKE1` / `selam@example.com` and `ECL-TENT2` / `dawit@example.com`.

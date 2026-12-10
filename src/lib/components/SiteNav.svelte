@@ -71,6 +71,16 @@
 		color: var(--ink);
 		font-weight: 700;
 		text-decoration: none;
+		white-space: nowrap;
+	}
+	@media (max-width: 480px) {
+		.logo span:last-child {
+			display: none;
+		}
+		nav a {
+			padding: 0.4rem 0.75rem;
+			font-size: 0.9rem;
+		}
 	}
 	nav a:hover {
 		background: rgba(255, 182, 39, 0.35);

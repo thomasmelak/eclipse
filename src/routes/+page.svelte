@@ -49,6 +49,7 @@
 					{#if i === routeStops.length - 1}
 						<div class="ctas">
 							<span class="btn">Tickets on Afromile</span>
+							<a class="btn ghost" href="/bookings">Manage my room or tent</a>
 						</div>
 					{/if}
 				</div>

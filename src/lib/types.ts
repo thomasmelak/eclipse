@@ -58,7 +58,9 @@ export interface AccommodationBooking {
 	checkOut: ISODate;
 	guests: number;
 	status: BookingStatus;
-	/** Total paid, in ETB. */
+	/** Current price of the stay, in ETB. */
+	total: number;
+	/** What the attendee has paid so far, in ETB. */
 	amountPaid: number;
 	/** Refund owed on cancellation, in ETB. */
 	refundAmount?: number;
