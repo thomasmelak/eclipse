@@ -75,7 +75,7 @@ export const STATUS_LABEL: Record<BusStatus, string> = {
 
 /** What riders see when the crew hasn't written a note. */
 export const STATUS_LINE: Record<BusStatus, string> = {
-	scheduled: 'The van is parked and waiting. Pack light, bring a jacket for the night.',
+	scheduled: 'The bus is parked and waiting. Pack light, bring a jacket for the night.',
 	boarding: 'Doors are open. Show your seat code to the crew and grab a window.',
 	departed: 'Wheels are rolling. Say bye to the city.',
 	en_route: 'Cruising down the Rift Valley with the windows down.',
@@ -87,7 +87,7 @@ export const STATUS_LINE: Record<BusStatus, string> = {
 export const STATUS_EMOJI: Record<BusStatus, string> = {
 	scheduled: '🅿️',
 	boarding: '🎒',
-	departed: '🚐',
+	departed: '🚌',
 	en_route: '🛣️',
 	lunch_break: '🍲',
 	arrived: '🏕️',

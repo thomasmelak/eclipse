@@ -8,15 +8,12 @@ export const actions: Actions = {
 	default: async ({ request }) => {
 		const f = await request.formData();
 		const values = {
-			tripId: String(f.get('tripId') ?? ''),
 			name: String(f.get('name') ?? '').trim(),
 			email: String(f.get('email') ?? '').trim(),
 			phone: String(f.get('phone') ?? '').trim(),
 			seats: Number(f.get('seats') ?? 1)
 		};
-		const problem = !values.tripId
-			? 'Pick a bus first.'
-			: !values.name
+		const problem = !values.name
 				? 'Add your name so the crew can tick you off the list.'
 				: !/^\S+@\S+\.\S+$/.test(values.email)
 					? 'Add an email address. It links your seat to your festival bookings.'

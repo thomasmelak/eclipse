@@ -26,7 +26,7 @@ node build
 
 ## Shuttle and bus tracker
 
-- `/shuttle`: the common pickup point(s) in Addis, the buses, and seat sign-up. Seats link to the attendee with the same email.
+- `/shuttle`: the pickup at Atmosphere (Bole), the one shared departure time, and seat sign-up. Everyone leaves together; if the crew adds a second bus at the same time, riders are placed on the first bus with room. Seats link to the attendee with the same email.
 - `/shuttle/[code]`: the rider's bus pass, with cancel.
 - `/bus`: live bus tracker. The 3D camper van drives the shared journey scene, with a road strip (lunch break in Ziway) and a map of the real Addis to Langano road. Refreshes every 15 seconds from `/api/bus`.
 - `/admin/shuttle`: the shuttle desk for organizers. One-tap status updates on the road, buses, pickup points, rider lists and the lunch stop. Set `ADMIN_PASSWORD` to turn it on.

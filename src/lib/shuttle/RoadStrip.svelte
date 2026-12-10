@@ -21,7 +21,7 @@
 			{#if stop.id === lunchStopId}<span class="tag">🍲 {lunchLabel}</span>{/if}
 		</div>
 	{/each}
-	<span class="van" style:left={pct(progress)} aria-hidden="true">🚐</span>
+	<span class="van" style:left={pct(progress)} aria-hidden="true">🚌</span>
 </div>
 
 <style>
@@ -86,7 +86,7 @@
 		top: 0;
 		font-size: 2.2rem;
 		line-height: 1;
-		transform: translateX(-50%) scaleX(-1);
+		transform: translateX(-50%);
 		transition: left 1.2s cubic-bezier(0.34, 1.56, 0.64, 1);
 	}
 	@media (max-width: 640px) {

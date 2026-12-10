@@ -77,7 +77,7 @@
 			{@const [la, ln] = positionAt(b.progress)}
 			<g class="bus" class:dim={highlight && highlight !== b.id} style:transform="translate({x(ln)}px, {y(la)}px)">
 				<circle r="20" class="halo" />
-				<text y="8" text-anchor="middle" class="van">🚐</text>
+				<text y="8" text-anchor="middle" class="van">🚌</text>
 				<text y="-24" text-anchor="middle" class="bus-name">{b.busName}</text>
 			</g>
 		{/each}

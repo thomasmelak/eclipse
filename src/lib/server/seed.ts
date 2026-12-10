@@ -116,7 +116,7 @@ export function shuttleSeed(): {
 		id,
 		editionId: e,
 		busName,
-		pickupPointId: 'meskel-square',
+		pickupPointId: 'atmosphere',
 		departsAt,
 		seats: 30,
 		status: 'scheduled',
@@ -127,17 +127,15 @@ export function shuttleSeed(): {
 	return {
 		pickupPoints: [
 			{
-				id: 'meskel-square',
-				name: 'Meskel Square',
-				details: 'By the big stairs on the Bole Road side. Look for the orange camper vans.',
-				lat: 9.0105,
-				lng: 38.7613
+				id: 'atmosphere',
+				name: 'Atmosphere',
+				details: 'Atmosphere on Zimbabwe Street, Bole. The bus waits out front.',
+				lat: 8.989318,
+				lng: 38.783937
 			}
 		],
-		shuttleTrips: [
-			bus('early-bird', 'Early Bird', `${currentEdition.startDate}T07:00:00+03:00`),
-			bus('golden-hour', 'Golden Hour', `${currentEdition.startDate}T10:00:00+03:00`)
-		],
+		// Everyone leaves together. Add more buses at the same time if one fills up.
+		shuttleTrips: [bus('eclipse-bus', 'The Eclipse bus', `${currentEdition.startDate}T08:00:00+03:00`)],
 		shuttleSeats: [],
 		shuttleSettings: { lunchPlace: 'Ziway town', lunchMinutes: 60 }
 	};

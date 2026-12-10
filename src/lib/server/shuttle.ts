@@ -78,7 +78,8 @@ function slug(s: string) {
 export const isBookable = (s: BusStatus) => s === 'scheduled' || s === 'boarding';
 
 export interface SeatRequest {
-	tripId: string;
+	/** Leave empty to put the rider on the first bus with room. */
+	tripId?: string;
 	name: string;
 	email: string;
 	phone: string;
@@ -89,11 +90,22 @@ export interface SeatRequest {
 export function reserveSeats(req: SeatRequest) {
 	return update((raw) => {
 		const d = ensure(raw);
-		const trip = d.shuttleTrips.find((t) => t.id === req.tripId);
-		if (!trip) throw new ShuttleError('That bus is no longer running. Pick another one.');
-		if (!isBookable(trip.status)) throw new ShuttleError(`${trip.busName} has already left. Pick a later bus.`);
+		const open = d.shuttleTrips
+			.filter((t) => t.editionId === currentEdition.id && isBookable(t.status))
+			.sort((a, b) => a.departsAt.localeCompare(b.departsAt));
+		if (!open.length) throw new ShuttleError('The bus has already left. Ask the crew about getting a ride.');
+		const trip = req.tripId
+			? open.find((t) => t.id === req.tripId)
+			: open.find((t) => t.seats - taken(d, t.id) >= req.seats);
+		if (!trip) {
+			const left = open.reduce((n, t) => n + Math.max(0, t.seats - taken(d, t.id)), 0);
+			throw new ShuttleError(
+				left > 0
+					? `Only ${left} seat${left === 1 ? '' : 's'} left together. Try fewer seats.`
+					: 'The bus is full. Message the crew and we’ll try to add another one.'
+			);
+		}
 		const left = trip.seats - taken(d, trip.id);
-		if (left <= 0) throw new ShuttleError(`${trip.busName} is full. Pick another bus.`);
 		if (req.seats > left) throw new ShuttleError(`${trip.busName} has ${left} seat${left === 1 ? '' : 's'} left.`);
 
 		const email = req.email.toLowerCase();
@@ -112,9 +124,12 @@ export function reserveSeats(req: SeatRequest) {
 		}
 
 		const existing = d.shuttleSeats.find(
-			(s) => s.attendeeId === attendee.id && s.tripId === trip.id && s.status === 'confirmed'
+			(s) =>
+				s.attendeeId === attendee.id &&
+				s.status === 'confirmed' &&
+				d.shuttleTrips.some((t) => t.id === s.tripId && t.editionId === currentEdition.id)
 		);
-		if (existing) throw new ShuttleError(`You already have seats on ${trip.busName}. Your code is ${existing.code}.`);
+		if (existing) throw new ShuttleError(`You already have a seat on the bus. Your code is ${existing.code}.`);
 
 		let code = newCode();
 		while (d.shuttleSeats.some((s) => s.code === code)) code = newCode();

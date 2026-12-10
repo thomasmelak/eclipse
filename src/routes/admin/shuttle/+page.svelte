@@ -10,7 +10,7 @@
 	/** One-tap updates for the crew on the road. */
 	const quick: { label: string; status: BusStatus; at: number }[] = [
 		{ label: '🎒 Boarding', status: 'boarding', at: 0 },
-		{ label: '🚐 Left Addis', status: 'departed', at: 0.02 },
+		{ label: '🚌 Left Addis', status: 'departed', at: 0.02 },
 		...routeStops
 			.filter((s) => s.id === 'mojo' || s.id === 'meki')
 			.map((s) => ({ label: `📍 At ${s.name}`, status: 'en_route' as const, at: s.at })),

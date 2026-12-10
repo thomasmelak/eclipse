@@ -8,7 +8,7 @@ import { routeStops } from '#lib/config/edition.ts';
 
 /** Road path as [lat, lng]. */
 export const ROAD: [number, number][] = [
-	[9.0105, 38.7613], // Meskel Square
+	[8.9893, 38.7839], // Atmosphere, Bole
 	[8.955, 38.83],
 	[8.885, 38.895],
 	[8.752, 38.985], // Bishoftu
@@ -26,7 +26,7 @@ export const ROAD: [number, number][] = [
 
 /** Where each route stop sits in the world. Keyed by routeStops id. */
 export const STOP_COORDS: Record<string, [number, number]> = {
-	addis: [9.0105, 38.7613],
+	addis: [8.9893, 38.7839],
 	mojo: [8.587, 39.123],
 	meki: [8.153, 38.822],
 	ziway: [7.93, 38.716],

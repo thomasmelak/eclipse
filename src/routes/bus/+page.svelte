@@ -48,7 +48,7 @@
 
 	{#if !bus}
 		<div class="card empty">
-			<p>No buses are scheduled yet. They’ll show up here as soon as the crew adds them.</p>
+			<p>The bus isn’t scheduled yet. It shows up here as soon as the crew adds it.</p>
 			<a class="btn" href="/shuttle">See pickup details</a>
 		</div>
 	{:else}
@@ -93,7 +93,7 @@
 					<dt>Arrives</dt>
 					<dd>Lake Langano campsite</dd>
 				</dl>
-				<p>No seat yet? There’s still room on buses that haven’t left.</p>
+				<p>No seat yet? There’s still room until the bus leaves.</p>
 				<a class="btn" href="/shuttle">Save a seat</a>
 			</aside>
 		</div>

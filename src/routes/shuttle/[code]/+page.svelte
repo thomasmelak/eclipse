@@ -54,7 +54,7 @@
 		<p class="tip">Screenshot this pass. The crew checks your code at the door, and the bus leaves on time.</p>
 
 		<div class="actions">
-			<a class="btn" href="/bus?bus={trip.id}">{STATUS_EMOJI[trip.status]} {STATUS_LABEL[trip.status]}: track this bus</a>
+			<a class="btn" href="/bus?bus={trip.id}">{STATUS_EMOJI[trip.status]} {STATUS_LABEL[trip.status]}: track the bus</a>
 		</div>
 
 		<form method="POST" action="?/cancel" class="cancel">
