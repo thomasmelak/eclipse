@@ -4,4 +4,7 @@ export interface NavLink {
 }
 
 /** Top navigation. Features add their entry here. */
-export const navLinks: NavLink[] = [{ href: '/', label: 'The Journey' }];
+export const navLinks: NavLink[] = [
+	{ href: '/', label: 'The Journey' },
+	{ href: '/shuttle', label: 'Shuttle' }
+];

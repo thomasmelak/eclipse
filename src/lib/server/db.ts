@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import type { AccommodationBooking, AccommodationOption, Attendee } from '#lib/types.ts';
+import type { PickupPoint, ShuttleSeat, ShuttleSettings, ShuttleTrip } from '#lib/shuttle/types.ts';
 import { seed } from './seed.ts';
 
 /**
@@ -12,6 +13,11 @@ export interface Data {
 	attendees: Attendee[];
 	accommodationOptions: AccommodationOption[];
 	accommodationBookings: AccommodationBooking[];
+	// Shuttle pickup and bus status. Optional so data files from before the feature still load.
+	pickupPoints?: PickupPoint[];
+	shuttleTrips?: ShuttleTrip[];
+	shuttleSeats?: ShuttleSeat[];
+	shuttleSettings?: ShuttleSettings;
 }
 
 const file = resolve(process.env.ECLIPSE_DATA_FILE || 'data/db.json');

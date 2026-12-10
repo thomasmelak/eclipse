@@ -1,5 +1,6 @@
 import { currentEdition } from '#lib/config/edition.ts';
 import type { Data } from './db.ts';
+import type { PickupPoint, ShuttleSeat, ShuttleSettings, ShuttleTrip } from '#lib/shuttle/types.ts';
 
 /** Demo data so the site works out of the box. Replace with real data when ticketing is wired in. */
 export function seed(): Data {
@@ -97,6 +98,47 @@ export function seed(): Data {
 				updatedAt: now,
 				history: [{ at: now, action: 'created', detail: 'Pre-pitched Tent, 2 nights, 1 guest' }]
 			}
-		]
+		],
+		...shuttleSeed()
+	};
+}
+
+/** Default pickup point, buses and lunch stop for the shuttle. */
+export function shuttleSeed(): {
+	pickupPoints: PickupPoint[];
+	shuttleTrips: ShuttleTrip[];
+	shuttleSeats: ShuttleSeat[];
+	shuttleSettings: ShuttleSettings;
+} {
+	const now = new Date().toISOString();
+	const e = currentEdition.id;
+	const bus = (id: string, busName: string, departsAt: string): ShuttleTrip => ({
+		id,
+		editionId: e,
+		busName,
+		pickupPointId: 'meskel-square',
+		departsAt,
+		seats: 30,
+		status: 'scheduled',
+		progress: 0,
+		note: '',
+		updatedAt: now
+	});
+	return {
+		pickupPoints: [
+			{
+				id: 'meskel-square',
+				name: 'Meskel Square',
+				details: 'By the big stairs on the Bole Road side. Look for the orange camper vans.',
+				lat: 9.0105,
+				lng: 38.7613
+			}
+		],
+		shuttleTrips: [
+			bus('early-bird', 'Early Bird', `${currentEdition.startDate}T07:00:00+03:00`),
+			bus('golden-hour', 'Golden Hour', `${currentEdition.startDate}T10:00:00+03:00`)
+		],
+		shuttleSeats: [],
+		shuttleSettings: { lunchPlace: 'Ziway town', lunchMinutes: 60 }
 	};
 }
