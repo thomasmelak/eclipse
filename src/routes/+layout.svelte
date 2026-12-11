@@ -26,7 +26,7 @@
 	{#if home}
 		{@render children()}
 	{:else}
-		{#key page.url.pathname}<div class="sheet">{@render children()}</div>{/key}
+		{#key page.url.pathname}<div class="sheet"><a class="to-road" href="/"><span aria-hidden="true">✕</span>Back to the road</a>{@render children()}</div>{/key}
 	{/if}
 	<SiteFooter />
 </div>

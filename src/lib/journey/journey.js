@@ -248,9 +248,12 @@ function skyMaterial() {
 					// a pale day sky and a black disc: the eclipse itself, with an ochre corona
 					vec3 sc = mix(uPaper * 1.01, uPaper * vec3(.9, .9, .88), smoothstep(0., .6, e));
 					sc = mix(sc, uInkL, ring * (.1 + .12 * uEnergy) * uReveal * smoothstep(.9, R * 1.5, d) * smoothstep(-.02, .05, e));
-					sc = mix(sc, uOchre, clamp((.25 + .2 * beat) * exp(-max(d - R, 0.) * (14. - 6. * beat)), 0., .6));
-					sc = mix(sc, uOchre * .8, clamp(exp(-abs(d - R) * (200. - 40. * beat)), 0., 1.));
-					sc = mix(sc, uInkL, smoothstep(R, R - .0015, d));
+					// by day the disc is the sun: a white-hot face, a warm halo and a fine ink edge
+					vec3 sunHot = vec3(1., .985, .95);
+					sc = mix(sc, uOchre * 1.25, clamp((.22 + .15 * beat) * exp(-max(d - R, 0.) * (9. - 4. * beat)), 0., .5));
+					sc = mix(sc, vec3(1., .96, .86), clamp(.8 * exp(-max(d - R, 0.) * 40.), 0., .8));
+					sc = mix(sc, sunHot, smoothstep(R + .0006, R - .001, d));
+					sc = mix(sc, uOchre * .75, smoothstep(R + .0024, R + .0008, d) * smoothstep(R - .0004, R + .0008, d) * .9);
 					col = sc;
 				}
 				gl_FragColor = vec4(col, 1.);
@@ -433,7 +436,7 @@ function makeBuildingSet(random, list) {
 }
 
 // ------------------------------------------------------------ stage
-export function createJourney(canvas, { labels = null, pixelRatio = Math.min(devicePixelRatio, 2), beat = null, vanUrl = null } = {}) {
+export function createJourney(canvas, { labels = null, pixelRatio = Math.min(devicePixelRatio, 2), beat = null, vanUrl = null, vanFallbackUrl = null } = {}) {
 	const themed = [];
 	const themeMat = (material, light) => (themed.push({ material, light, dark: material.color.clone() }), material);
 	const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -693,8 +696,17 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 	// the procedural van shows straight away; the accurate model replaces it once it has loaded
 	let bus = createBus({ lower: '#121212', upper: '#ece6d9', envIntensity: 0.55, rackLuggage: false });
 	scene.add(bus);
-	if (vanUrl) {
-		loadCamperVan(vanUrl, { upper: '#ece6d9', lower: '#141414', rim: '#ece6d9', bumper: '#d9d3c6', roofRack: true, headlights: 0.8, envIntensity: 0.6, shadows: false })
+	// the detailed van is about 1 MB: wait until the page has loaded and the browser is idle, then swap it in
+	const whenIdle = (fn) => {
+		const go = () => ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 1200));
+		if (document.readyState === 'complete') go();
+		else addEventListener('load', go, { once: true });
+	};
+	if (vanUrl) whenIdle(() => {
+		const look = { upper: '#ece6d9', lower: '#141414', rim: '#ece6d9', bumper: '#d9d3c6', roofRack: true, headlights: 0.8, envIntensity: 0.6, shadows: false };
+		// the compressed model needs a WebAssembly decoder; where a page blocks that, fall back to the plain copy
+		loadCamperVan(vanUrl, look)
+			.catch((err) => (vanFallbackUrl ? loadCamperVan(vanFallbackUrl, look) : Promise.reject(err)))
 			.then((van) => {
 				van.position.copy(bus.position);
 				van.rotation.copy(bus.rotation);
@@ -702,8 +714,8 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 				bus = van;
 				scene.add(bus);
 			})
-			.catch(() => {});
-	}
+			.catch((err) => console.warn('van model did not load', err));
+	});
 	const keyLight = new THREE.DirectionalLight('#f3eee4', 1.5);
 	keyLight.position.copy(KEY).multiplyScalar(30);
 	scene.add(keyLight, keyLight.target);
@@ -808,7 +820,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		tilt.y += (tilt.ty - tilt.y) * k;
 		// orbit the whole camera rig around the van, so the van holds its place and the land swings behind it
 		pivot.set(pose.x, pose.y + 1.2, LANE_Z);
-		orbit.setFromEuler(tiltE.set(-tilt.y * 0.07, -tilt.x * 0.2, 0, 'YXZ'));
+		orbit.setFromEuler(tiltE.set(-tilt.y * 0.22, -tilt.x * 0.9, 0, 'YXZ'));
 		camPos.sub(pivot).applyQuaternion(orbit).add(pivot);
 		camLook.sub(pivot).applyQuaternion(orbit).add(pivot);
 		cam.position.copy(camPos);
