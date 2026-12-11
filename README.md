@@ -32,3 +32,16 @@ ORIGIN=https://your-domain BOOKING_SECRET=some-long-random-string node build
 - `/bookings/[ref]`: see the stay, switch between rooms and tents, change dates and guests (with live availability and the price difference), or cancel with the refund shown up front.
 - Rules live in `src/lib/config/policy.ts` (changes close 3 days before check-in; 100% refund 14+ days out, 50% from 3 days, nothing after). These are starting values to confirm.
 - Demo bookings in dev: `ECL-LAKE1` / `selam@example.com` and `ECL-TENT2` / `dawit@example.com`.
+
+## Shuttle and bus tracker
+
+- `/shuttle`: the pickup at Atmosphere (Bole), the one shared departure time, and seat sign-up. Everyone leaves together; if the crew adds a second bus at the same time, riders are placed on the first bus with room. Seats link to the attendee with the same email.
+- `/shuttle/[code]`: the rider's bus pass, with cancel.
+- `/bus`: live bus tracker. The 3D camper van drives the shared journey scene, with a road strip (lunch break in Ziway) and a map of the real Addis to Langano road. Refreshes every 15 seconds from `/api/bus`.
+- `/admin/shuttle`: the shuttle desk for organizers. One-tap status updates on the road, buses, pickup points, rider lists and the lunch stop. Set `ADMIN_PASSWORD` to turn it on.
+
+```sh
+ADMIN_PASSWORD=choose-something npm run dev
+```
+
+Shuttle code lives in `src/lib/shuttle/` (types, map geography, components) and `src/lib/server/shuttle.ts`. Organizer login is in `src/lib/server/admin.ts` and can guard other organizer pages.

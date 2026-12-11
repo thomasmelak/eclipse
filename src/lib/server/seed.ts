@@ -1,5 +1,6 @@
 import { currentEdition } from '#lib/config/edition.ts';
 import type { Data } from './db.ts';
+import type { PickupPoint, ShuttleSeat, ShuttleSettings, ShuttleTrip } from '#lib/shuttle/types.ts';
 
 /** Demo data so the site works out of the box. Replace with real data when ticketing is wired in. */
 export function seed(): Data {
@@ -99,6 +100,45 @@ export function seed(): Data {
 				updatedAt: now,
 				history: [{ at: now, action: 'created', detail: 'Pre-pitched Tent, 2 nights, 1 guest' }]
 			}
-		]
+		],
+		...shuttleSeed()
+	};
+}
+
+/** Default pickup point, buses and lunch stop for the shuttle. */
+export function shuttleSeed(): {
+	pickupPoints: PickupPoint[];
+	shuttleTrips: ShuttleTrip[];
+	shuttleSeats: ShuttleSeat[];
+	shuttleSettings: ShuttleSettings;
+} {
+	const now = new Date().toISOString();
+	const e = currentEdition.id;
+	const bus = (id: string, busName: string, departsAt: string): ShuttleTrip => ({
+		id,
+		editionId: e,
+		busName,
+		pickupPointId: 'atmosphere',
+		departsAt,
+		seats: 30,
+		status: 'scheduled',
+		progress: 0,
+		note: '',
+		updatedAt: now
+	});
+	return {
+		pickupPoints: [
+			{
+				id: 'atmosphere',
+				name: 'Atmosphere',
+				details: 'Atmosphere on Zimbabwe Street, Bole. The bus waits out front.',
+				lat: 8.989318,
+				lng: 38.783937
+			}
+		],
+		// Everyone leaves together. Add more buses at the same time if one fills up.
+		shuttleTrips: [bus('eclipse-bus', 'The Eclipse bus', `${currentEdition.startDate}T08:00:00+03:00`)],
+		shuttleSeats: [],
+		shuttleSettings: { lunchPlace: 'Ziway town', lunchMinutes: 60 }
 	};
 }
