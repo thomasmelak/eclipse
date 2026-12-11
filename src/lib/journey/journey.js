@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createBus, driveBus } from './bus.js';
+import { loadCamperVan } from './camper-van.js';
 
 export const ROAD_LENGTH = 900;
 const L = ROAD_LENGTH;
@@ -383,7 +384,7 @@ function makeBuildingSet(random, list) {
 }
 
 // ------------------------------------------------------------ stage
-export function createJourney(canvas, { labels = null, pixelRatio = Math.min(devicePixelRatio, 2), beat = null } = {}) {
+export function createJourney(canvas, { labels = null, pixelRatio = Math.min(devicePixelRatio, 2), beat = null, vanUrl = null } = {}) {
 	const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 	renderer.setPixelRatio(pixelRatio);
 	renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -639,8 +640,20 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 	}
 
 	// the bus
-	const bus = createBus({ lower: '#121212', upper: '#ece6d9', envIntensity: 0.55, rackLuggage: false });
+	// the procedural van shows straight away; the accurate model replaces it once it has loaded
+	let bus = createBus({ lower: '#121212', upper: '#ece6d9', envIntensity: 0.55, rackLuggage: false });
 	scene.add(bus);
+	if (vanUrl) {
+		loadCamperVan(vanUrl, { upper: '#ece6d9', lower: '#141414', rim: '#ece6d9', bumper: '#d9d3c6', roofRack: true, headlights: 0.8, envIntensity: 0.6, shadows: false })
+			.then((van) => {
+				van.position.copy(bus.position);
+				van.rotation.copy(bus.rotation);
+				scene.remove(bus);
+				bus = van;
+				scene.add(bus);
+			})
+			.catch(() => {});
+	}
 	const keyLight = new THREE.DirectionalLight('#f3eee4', 1.5);
 	keyLight.position.copy(KEY).multiplyScalar(30);
 	scene.add(keyLight, keyLight.target);
