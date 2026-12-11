@@ -1,0 +1,13 @@
+{
+  "name": "eclipse-prototype",
+  "private": true,
+  "type": "module",
+  "description": "Clickable Eclipse site with mock data saved in the browser, published to GitHub Pages",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "three": "0.187.0"
+  }
+}

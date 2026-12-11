@@ -1,0 +1,912 @@
+// The road from Addis to Langano, seen from the side, drawn as contour lines.
+// Everything except the bus is sliced by horizontal lines in world height (a topo map you can drive through).
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { createBus, driveBus } from './bus.js';
+import { loadCamperVan } from './camper-van.js';
+
+export const ROAD_LENGTH = 900;
+const L = ROAD_LENGTH;
+const LANE_Z = 1.7;
+const INK = new THREE.Color('#0b0b0a');
+const BONE = new THREE.Color('#ece6d9');
+const GOLD = new THREE.Color('#e3bf7a');
+const FOG = new THREE.Color('#121211');
+// light mode is its own drawing, not a negative: warm paper, ink lines, ochre in place of gold
+const PAPER = new THREE.Color('#ebe5d8');
+const INKL = new THREE.Color('#1b1a17');
+const OCHRE = new THREE.Color('#8a6424');
+const KEY = new THREE.Vector3(0.35, 0.75, 0.55).normalize();
+const MOON = new THREE.Vector3(0.42, 0.2, -1).normalize();
+
+// ------------------------------------------------------------ noise
+function rng(seed) {
+	return () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+}
+function hash(x, y) {
+	const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+	return s - Math.floor(s);
+}
+function vnoise(x, y) {
+	const xi = Math.floor(x), yi = Math.floor(y);
+	const xf = x - xi, yf = y - yi;
+	const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+	const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+	return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function fbm(x, y, oct = 5) {
+	let s = 0, a = 0.5, f = 1, n = 0;
+	for (let i = 0; i < oct; i++) {
+		s += a * vnoise(x * f, y * f);
+		n += a;
+		a *= 0.5;
+		f *= 2.03;
+	}
+	return s / n;
+}
+const ss = THREE.MathUtils.smoothstep;
+const clamp = THREE.MathUtils.clamp;
+
+// ------------------------------------------------------------ the land
+// Real-ish profile: Addis sits high (about 2,350 m), the road drops into the Rift to the lakes (about 1,600 m).
+const PROFILE = [
+	[-200, 13], [20, 13], [70, 12.4], [130, 9.5], [190, 6.5], [252, 4.6], [330, 3.2], [400, 2.4], [468, 1.9],
+	[560, 1.5], [666, 1.2], [760, 1.0], [860, 1.6], [905, 2.4], [1200, 2.4]
+];
+function profile(x) {
+	for (let i = 1; i < PROFILE.length; i++) {
+		const [x1, y1] = PROFILE[i];
+		if (x <= x1) {
+			const [x0, y0] = PROFILE[i - 1];
+			const t = (x - x0) / (x1 - x0);
+			return y0 + (y1 - y0) * (0.5 - 0.5 * Math.cos(Math.PI * t));
+		}
+	}
+	return PROFILE[PROFILE.length - 1][1];
+}
+export function roadY(x) {
+	const town = Math.min(1, Math.abs(x - 0) / 60);
+	return profile(x) + (0.35 * Math.sin(x * 0.029) + 0.22 * Math.sin(x * 0.083 + 1)) * town;
+}
+const LAKES = [
+	{ id: 'ziway', cx: 712, cz: -78, rx: 92, rz: 48, level: () => profile(712) - 0.9, edge: 0.18 },
+	{ id: 'langano', cx: 985, cz: -64, rx: 150, rz: 52, level: () => profile(760) - 0.6, edge: 0.05 }
+];
+function ellipse(l, x, z, grow = 1) {
+	const dx = (x - l.cx) / (l.rx * grow), dz = (z - l.cz) / (l.rz * grow);
+	return Math.sqrt(dx * dx + dz * dz);
+}
+function lakeMask(l, x, z) {
+	const wob = (vnoise(x * 0.05, z * 0.05) - 0.5) * 0.18;
+	return 1 - ss(ellipse(l, x, z) + wob, 1 - l.edge, 1);
+}
+const CAMP = { x: 902, z: -5, r: 34 };
+
+export function heightAt(x, z) {
+	const r = roadY(x);
+	let h;
+	if (z < 0) {
+		const t = ss(-z, 6, 16);
+		let near = 0;
+		for (const l of LAKES) near = Math.max(near, 1 - ss(ellipse(l, x, z, 1.9), 0.9, 1.4));
+		const mount = 0.3 + 0.7 * ss(x, 40, 520); // the land opens up gradually toward the Rift
+		const ridged = 1 - Math.abs(2 * fbm(x * 0.011 + 3, z * 0.016, 5) - 1);
+		const amp = (2.4 + 13 * ss(-z, 14, 90)) * mount * (1 - 0.8 * near);
+		const escarp = ss(-z, 95, 150) * (16 + 10 * fbm(x * 0.006, 1.3, 3)) * (0.35 + 0.65 * ss(x, 60, 420));
+		h = r - 0.08 + t * (ridged * ridged * amp + escarp) + (1 - t) * (vnoise(x * 0.2, z * 0.3) - 0.5) * 0.25 * ss(-z, 4.5, 6);
+	} else {
+		const t = ss(z, 5.5, 22);
+		h = r - 0.08 - t * 2.2 + (fbm(x * 0.08, z * 0.12, 3) - 0.5) * 1.1 * ss(z, 6, 11);
+	}
+	// shallow ditches either side of the road
+	h -= 0.35 * (ss(Math.abs(z), 4.6, 5.3) - ss(Math.abs(z), 5.3, 6.4));
+	// the camp sits on a low bluff, the lake drops away beneath it
+	const camp = 1 - ss(Math.hypot((x - CAMP.x) * 0.8, z - CAMP.z), CAMP.r * 0.4, CAMP.r);
+	h += camp * 1.0 * ss(-z, 6, 11);
+	for (const l of LAKES) {
+		const m = lakeMask(l, x, z);
+		if (m > 0) h = THREE.MathUtils.lerp(h, l.level() - 2.5, m);
+	}
+	return h;
+}
+
+// ------------------------------------------------------------ materials
+const SHARED = {
+	uKey: { value: KEY },
+	uMoon: { value: MOON },
+	uInk: { value: INK },
+	uBone: { value: BONE },
+	uGold: { value: GOLD },
+	uFog: { value: FOG },
+	uLight: { value: 0 },
+	uPaper: { value: PAPER },
+	uInkL: { value: INKL },
+	uOchre: { value: OCHRE },
+	uTime: { value: 0 },
+	uMoonR: { value: 0.05 },
+	uReveal: { value: 0 },
+	uEnergy: { value: 0 },
+	uKick: { value: 0 },
+	uPhase: { value: 0 },
+	uBus: { value: new THREE.Vector3() }
+};
+const VERT = /* glsl */ `
+	varying vec3 vW; varying vec3 vN;
+	void main(){
+		mat4 m = modelMatrix;
+		#ifdef USE_INSTANCING
+			m = m * instanceMatrix;
+		#endif
+		vec4 w = m * vec4(position, 1.);
+		vW = w.xyz;
+		vN = normalize(mat3(m) * normal);
+		gl_Position = projectionMatrix * viewMatrix * w;
+	}`;
+const LINES = /* glsl */ `
+	float contour(float h, float width){
+		float w = fwidth(h);
+		float d = abs(fract(h - .5) - .5);
+		return 1. - smoothstep(w * width * .5, w * width * .5 + w, d);
+	}`;
+function contourMaterial({ density = 6, index = 5, fill = 1, line = 1, rim = 0.35, near = 60, far = 260, glow = 0 } = {}) {
+	return new THREE.ShaderMaterial({
+		uniforms: {
+			...SHARED,
+			uDensity: { value: density },
+			uIndex: { value: index },
+			uFill: { value: fill },
+			uLine: { value: line },
+			uRim: { value: rim },
+			uNear: { value: near },
+			uFar: { value: far },
+			uGlow: { value: glow }
+		},
+		vertexShader: VERT,
+		fragmentShader: /* glsl */ `
+			uniform vec3 uKey, uMoon, uInk, uBone, uGold, uFog;
+			uniform float uDensity, uIndex, uFill, uLine, uRim, uNear, uFar, uGlow, uReveal, uTime, uEnergy, uKick, uPhase;
+			uniform vec3 uBus;
+			uniform float uLight; uniform vec3 uPaper, uInkL, uOchre;
+			varying vec3 vW; varying vec3 vN;
+			${LINES}
+			void main(){
+				vec3 N = normalize(vN);
+				if (!gl_FrontFacing) N = -N;
+				vec3 V = normalize(cameraPosition - vW);
+				float lam = max(dot(N, uKey), 0.);
+				float h = vW.y * uDensity;
+				float l1 = contour(h, 1.0);
+				float l5 = contour(h / uIndex, 1.7);
+				float crowd = clamp(fwidth(h) * 2.2, 0., 1.);
+				float lines = mix(max(l1 * .5, l5), .16, crowd);
+				float back = pow(max(dot(-V, uMoon), 0.), 6.);
+				float rim = pow(1. - abs(dot(N, V)), 3.5) * uRim * (.35 + back * .4);
+				vec3 col = uInk * uFill * (.8 + lam * .7);
+				// with sound on the lines breathe with the kick: they dim between beats and flare on each one
+				// (only brightness changes; nothing moves or scales)
+				float pulse = mix(1., .45 + 1.15 * uKick, uEnergy);
+				col += uBone * lines * (.16 + .84 * lam) * uLine * pulse;
+				float ring = 0.;
+				col += uBone * rim;
+				col += uGold * uGlow;
+				float d = length(vW - cameraPosition);
+				float rr = uReveal * uReveal * 950.; float shown = 1. - smoothstep(rr - 60., rr - 10., d);
+				col *= mix(.0, 1., shown);
+				col = mix(col, uFog, smoothstep(uNear, uFar, d) * shown);
+				if (uLight > .5) {
+					// paper shaded by the key light, ink lines, a pencil edge on silhouettes
+					float fog = smoothstep(uNear, uFar, d);
+					vec3 paper = uPaper * (.88 + lam * .16) * mix(1., .95, uFill * (1. - lam));
+					vec3 lc = mix(paper, uInkL, clamp(lines * (.62 + .38 * lam) * uLine * (1.05 - fog * .75) * pulse, 0., .95));
+					lc = mix(lc, uInkL, clamp(pow(1. - abs(dot(N, V)), 3.) * uRim * .9, 0., .6));
+					lc = mix(lc, uOchre, clamp(lines * ring * 1.4 + uGlow * 4., 0., .9));
+					lc = mix(lc, uPaper * .97, fog * .7);
+					col = mix(uPaper, lc, shown);
+				}
+				gl_FragColor = vec4(col, 1.);
+			}`
+	});
+}
+
+function skyMaterial() {
+	return new THREE.ShaderMaterial({
+		side: THREE.BackSide,
+		depthWrite: false,
+		uniforms: SHARED,
+		vertexShader: /* glsl */ `varying vec3 vDir;
+			void main(){ vDir = normalize((modelMatrix * vec4(position, 1.)).xyz - cameraPosition); gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.); }`,
+		fragmentShader: /* glsl */ `
+			uniform vec3 uMoon, uBone, uGold, uFog; uniform float uTime, uMoonR, uEnergy, uReveal, uKick;
+			uniform float uLight; uniform vec3 uPaper, uInkL, uOchre;
+			varying vec3 vDir;
+			float hash3(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+			void main(){
+				vec3 dir = normalize(vDir);
+				float d = acos(clamp(dot(dir, uMoon), -1., 1.));
+				float e = dir.y;
+				float R = uMoonR;
+				vec3 col = mix(uFog * 1.15, vec3(.018), smoothstep(-.02, .45, e));
+				// faint rings around the moon, the contour idea carried into the sky
+				float f = d * 120. - uTime * (.4 + 1.6 * uEnergy);
+				float w = fwidth(f);
+				float ring = 1. - smoothstep(w * .5, w * 1.5, abs(fract(f) - .5) - .0);
+				ring = 1. - smoothstep(0., w * 1.2, abs(fract(f) - .5) - .5 + w);
+				col += uBone * ring * (.07 + .1 * uEnergy) * uReveal * smoothstep(.9, R * 1.5, d) * smoothstep(-.02, .05, e);
+				// stars
+				vec3 c = floor(dir * 420.);
+				float s = hash3(c);
+				col += uBone * step(.9965, s) * (s - .9965) * 220. * smoothstep(.02, .3, e) * smoothstep(R * 2., R * 6., d);
+				// corona and the moon
+				float beat = uKick * uEnergy;
+				col += uGold * (.1 + .12 * beat) * exp(-max(d - R, 0.) * (18. - 8. * beat));
+				col += uGold * .55 * exp(-abs(d - R) * (220. - 40. * beat));
+				col = mix(col, vec3(.004), smoothstep(R, R - .0015, d));
+				col = mix(col, uBone, smoothstep(R + .0022, R + .0006, d) * smoothstep(R - .0018, R, d) * .85);
+				if (uLight > .5) {
+					// a pale day sky and a black disc: the eclipse itself, with an ochre corona
+					vec3 sc = mix(uPaper * 1.01, uPaper * vec3(.9, .9, .88), smoothstep(0., .6, e));
+					sc = mix(sc, uInkL, ring * (.1 + .12 * uEnergy) * uReveal * smoothstep(.9, R * 1.5, d) * smoothstep(-.02, .05, e));
+					// by day the disc is the sun: a white-hot face, a warm halo and a fine ink edge
+					vec3 sunHot = vec3(1., .985, .95);
+					sc = mix(sc, uOchre * 1.25, clamp((.22 + .15 * beat) * exp(-max(d - R, 0.) * (9. - 4. * beat)), 0., .5));
+					sc = mix(sc, vec3(1., .96, .86), clamp(.8 * exp(-max(d - R, 0.) * 40.), 0., .8));
+					sc = mix(sc, sunHot, smoothstep(R + .0006, R - .001, d));
+					sc = mix(sc, uOchre * .75, smoothstep(R + .0024, R + .0008, d) * smoothstep(R - .0004, R + .0008, d) * .9);
+					col = sc;
+				}
+				gl_FragColor = vec4(col, 1.);
+			}`
+	});
+}
+
+function waterMaterial() {
+	return new THREE.ShaderMaterial({
+		uniforms: SHARED,
+		vertexShader: VERT,
+		fragmentShader: /* glsl */ `
+			uniform vec3 uMoon, uBone, uGold, uFog, uInk; uniform float uTime, uEnergy, uReveal, uKick;
+			uniform float uLight; uniform vec3 uPaper, uInkL, uOchre;
+			varying vec3 vW; varying vec3 vN;
+			${LINES}
+			void main(){
+				vec3 V = normalize(cameraPosition - vW);
+				float wave = sin(vW.x * .11 + sin(vW.z * .21 + uTime * .5) * 1.7 + uTime * .9) * .6 + sin(vW.x * .043 - vW.z * .05 + uTime * .35) * .9;
+				float rip = contour(vW.z * .9 + wave, 1.0);
+				vec3 n = normalize(vec3(sin(vW.x * .7 + uTime * 1.3) * .03, 1., sin(vW.z * 1.9 + vW.x * .2 + uTime * 2.1) * .11 + sin(vW.z * 4.3 - uTime * 3.) * .03));
+				vec3 r = reflect(-V, n);
+				float glint = smoothstep(.985, 1., dot(r, uMoon));
+				float dist = length(vW - cameraPosition);
+				vec3 col = vec3(.012);
+				col += uBone * rip * .16 * smoothstep(320., 30., dist);
+				float beat = uKick * uEnergy;
+				col += uGold * glint * (.16 + rip * .7 + beat * .5);
+				col += uBone * rip * beat * .08;
+				col *= uReveal;
+				col = mix(col, uFog, smoothstep(140., 380., dist) * .8);
+				if (uLight > .5) {
+					vec3 wc = uPaper * vec3(.78, .79, .8);
+					wc = mix(wc, uInkL, rip * .55 * smoothstep(320., 30., dist));
+					wc = mix(wc, uOchre, clamp(glint * (.4 + rip * .6 + beat * .5), 0., .85));
+					wc = mix(uPaper, wc, uReveal);
+					col = mix(wc, uPaper * .97, smoothstep(140., 380., dist) * .8);
+				}
+				gl_FragColor = vec4(col, 1.);
+			}`
+	});
+}
+
+function roadMaterial() {
+	return new THREE.ShaderMaterial({
+		uniforms: SHARED,
+		vertexShader: /* glsl */ `varying vec3 vW; varying vec2 vUv;
+			void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+		fragmentShader: /* glsl */ `
+			uniform vec3 uBone, uFog; varying vec3 vW; varying vec2 vUv;
+			uniform float uLight; uniform vec3 uPaper, uInkL, uOchre;
+			void main(){
+				float z = vW.z;
+				float aw = fwidth(z);
+				float edge = 1. - smoothstep(.06, .06 + aw, abs(abs(z) - 3.55));
+				float dash = step(.5, fract(vW.x / 6.)) * (1. - smoothstep(.07, .07 + aw, abs(z)));
+				float grain = fract(sin(dot(floor(vW.xz * 6.), vec2(12.9, 78.2))) * 43758.5);
+				vec3 col = vec3(.028 + grain * .01);
+				col += uBone * (edge * .55 + dash * .7);
+				float d = length(vW - cameraPosition);
+				col = mix(col, uFog, smoothstep(60., 260., d));
+				if (uLight > .5) {
+					vec3 rc = uInkL * (1.2 + grain * .4);
+					rc = mix(rc, uPaper, edge * .8 + dash * .9);
+					col = mix(rc, uPaper * .97, smoothstep(60., 260., d));
+				}
+				gl_FragColor = vec4(col, 1.);
+			}`
+	});
+}
+
+// ------------------------------------------------------------ props
+function acaciaGeometry(random) {
+	// A flat-topped umbrella thorn: a trunk that forks low, limbs that fan outwards, a thin layered crown.
+	const wood = [];
+	const crown = [];
+	const h = 2.2 + random() * 1.4;
+	const lean = (random() - 0.5) * 0.3;
+	const top = new THREE.Vector3(lean * h, h, 0);
+	const addLimb = (a, b, r0, r1) => {
+		const dir = new THREE.Vector3().subVectors(b, a);
+		const len = dir.length();
+		const g = new THREE.CylinderGeometry(r1, r0, len, 7, 1);
+		g.translate(0, len / 2, 0);
+		g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()));
+		g.translate(a.x, a.y, a.z);
+		wood.push(g);
+	};
+	addLimb(new THREE.Vector3(), top, 0.17, 0.11);
+	const span = 2.6 + random() * 1.8;
+	const crownY = h + 1.3 + random() * 0.8;
+	const limbs = 3 + Math.floor(random() * 3);
+	for (let i = 0; i < limbs; i++) {
+		const a = (i / limbs) * Math.PI * 2 + random() * 0.8;
+		const reach = span * (0.55 + random() * 0.45);
+		const mid = new THREE.Vector3(top.x + Math.cos(a) * reach * 0.45, h + (crownY - h) * 0.55, Math.sin(a) * reach * 0.45);
+		addLimb(top, mid, 0.1, 0.07);
+		const forks = 2 + Math.floor(random() * 2);
+		for (let k = 0; k < forks; k++) {
+			const b = a + (random() - 0.5) * 1.1;
+			const r2 = reach * (0.75 + random() * 0.35);
+			const tip = new THREE.Vector3(top.x + Math.cos(b) * r2, crownY - 0.15 + random() * 0.25, Math.sin(b) * r2);
+			addLimb(mid, tip, 0.06, 0.025);
+			// crown pads: wide, thin, overlapping
+			const pads = 3 + Math.floor(random() * 3);
+			for (let j = 0; j < pads; j++) {
+				const s = 0.7 + random() * 0.8;
+				const pad = new THREE.IcosahedronGeometry(1, 2);
+				pad.scale(s * (1.1 + random() * 0.6), 0.16 + random() * 0.1, s);
+				pad.translate(tip.x + (random() - 0.5) * 1.3, tip.y + 0.1 + random() * 0.25, tip.z + (random() - 0.5) * 1.3);
+				crown.push(pad);
+			}
+		}
+	}
+	// a broad single canopy layer ties the pads together into the classic table top
+	const sheet = new THREE.IcosahedronGeometry(1, 3);
+	sheet.scale(span * 0.95, 0.14, span * 0.8);
+	sheet.translate(top.x, crownY + 0.12, 0);
+	crown.push(sheet);
+	const strip = (g) => {
+		const n = g.toNonIndexed ? (g.index ? g.toNonIndexed() : g) : g;
+		for (const k of Object.keys(n.attributes)) if (k !== 'position' && k !== 'normal') n.deleteAttribute(k);
+		return n;
+	};
+	return mergeGeometries([...wood.map(strip), ...crown.map(strip)]);
+}
+
+function shrubGeometry(random) {
+	const parts = [];
+	const n = 3 + Math.floor(random() * 4);
+	for (let i = 0; i < n; i++) {
+		const g = new THREE.IcosahedronGeometry(0.3 + random() * 0.35, 1);
+		g.scale(1, 0.6 + random() * 0.3, 1);
+		g.translate((random() - 0.5) * 1.1, 0.15 + random() * 0.25, (random() - 0.5) * 0.8);
+		parts.push(g.index ? g.toNonIndexed() : g);
+	}
+	parts.forEach((g) => { for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); });
+	return mergeGeometries(parts);
+}
+
+function ridgeTentGeometry() {
+	const len = 2.3, half = 0.9, hgt = 1.25;
+	const shape = new THREE.Shape();
+	shape.moveTo(-half, 0);
+	shape.quadraticCurveTo(-half * 0.45, hgt * 0.55, 0, hgt);
+	shape.quadraticCurveTo(half * 0.45, hgt * 0.55, half, 0);
+	shape.lineTo(-half, 0);
+	const g = new THREE.ExtrudeGeometry(shape, { depth: len, bevelEnabled: false, curveSegments: 10 });
+	g.translate(0, 0, -len / 2);
+	g.rotateY(Math.PI / 2);
+	return g;
+}
+function bellTentGeometry() {
+	const pts = [];
+	const r = 2.1, wall = 0.7, peak = 2.9;
+	pts.push(new THREE.Vector2(r, 0), new THREE.Vector2(r, wall));
+	for (let i = 1; i <= 12; i++) {
+		const t = i / 12;
+		pts.push(new THREE.Vector2(r * (1 - t) * (1 - 0.25 * Math.sin(t * Math.PI)) + 0.04, wall + (peak - wall) * Math.pow(t, 0.9)));
+	}
+	return new THREE.LatheGeometry(pts, 40);
+}
+
+function makeBuildingSet(random, list) {
+	const geos = [];
+	for (const b of list) {
+		const g = new THREE.BoxGeometry(b.w, b.h, b.d);
+		g.translate(b.x, b.y + b.h / 2, b.z);
+		geos.push(g);
+		if (b.roof) {
+			const r = new THREE.CylinderGeometry(0.01, b.w * 0.72, b.h * 0.35, 4, 1);
+			r.rotateY(Math.PI / 4);
+			r.scale(1, 1, b.d / b.w);
+			r.translate(b.x, b.y + b.h + b.h * 0.175, b.z);
+			geos.push(r.index ? r.toNonIndexed() : r);
+		}
+	}
+	geos.forEach((g) => { for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); });
+	return mergeGeometries(geos.map((g) => (g.index ? g.toNonIndexed() : g)));
+}
+
+// ------------------------------------------------------------ stage
+export function createJourney(canvas, { labels = null, pixelRatio = Math.min(devicePixelRatio, 2), beat = null, vanUrl = null, vanFallbackUrl = null } = {}) {
+	const themed = [];
+	const themeMat = (material, light) => (themed.push({ material, light, dark: material.color.clone() }), material);
+	const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+	renderer.setPixelRatio(pixelRatio);
+	renderer.toneMapping = THREE.ACESFilmicToneMapping;
+	renderer.toneMappingExposure = 1.0;
+	const scene = new THREE.Scene();
+	const pm = new THREE.PMREMGenerator(renderer);
+	scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+	const cam = new THREE.PerspectiveCamera(28, 1, 0.1, 900);
+	const random = rng(7);
+
+	const sky = new THREE.Mesh(new THREE.SphereGeometry(800, 48, 24), skyMaterial());
+	sky.renderOrder = -1;
+	scene.add(sky);
+
+	// terrain in chunks so the far parts can be culled
+	const land = contourMaterial({ density: 3.2, index: 5 });
+	const X0 = -120, X1 = L + 260, Z0 = -180, Z1 = 26;
+	const CH = 8;
+	for (let c = 0; c < CH; c++) {
+		const xa = X0 + ((X1 - X0) * c) / CH, xb = X0 + ((X1 - X0) * (c + 1)) / CH;
+		const sx = Math.round((xb - xa) / 0.8);
+		const geo = new THREE.PlaneGeometry(xb - xa, Z1 - Z0, sx, 220);
+		geo.rotateX(-Math.PI / 2);
+		const pos = geo.attributes.position;
+		for (let i = 0; i < pos.count; i++) {
+			// bunch rows near the road for detail
+			const v = (pos.getZ(i) + (Z1 - Z0) / 2) / (Z1 - Z0); // 0 far .. 1 near
+			const k = v < 0.5 ? Math.pow(v * 2, 1.6) / 2 : 1 - Math.pow((1 - v) * 2, 1.0) / 2;
+			const z = Z0 + (Z1 - Z0) * k;
+			const x = pos.getX(i) + (xa + xb) / 2;
+			pos.setXYZ(i, x, heightAt(x, z), z);
+		}
+		geo.computeVertexNormals();
+		geo.deleteAttribute('uv');
+		scene.add(new THREE.Mesh(geo, land));
+	}
+
+	// lakes
+	const water = waterMaterial();
+	for (const l of LAKES) {
+		const w = new THREE.Mesh(new THREE.PlaneGeometry(l.rx * 2.4, l.rz * 2.4, 1, 1), water);
+		w.rotation.x = -Math.PI / 2;
+		w.position.set(l.cx, l.level(), l.cz);
+		scene.add(w);
+	}
+
+	// road ribbon
+	{
+		const end = CAMP.x + 6;
+		const segs = 1400;
+		const pos = [], uv = [], idx = [];
+		for (let i = 0; i <= segs; i++) {
+			const x = -120 + ((end + 120) * i) / segs;
+			const y = roadY(x) + 0.02;
+			pos.push(x, y, -3.7, x, y, 3.7);
+			uv.push(i / segs, 0, i / segs, 1);
+			if (i < segs) {
+				const a = i * 2;
+				idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+			}
+		}
+		const g = new THREE.BufferGeometry();
+		g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+		g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+		g.setIndex(idx);
+		scene.add(new THREE.Mesh(g, roadMaterial()));
+	}
+
+	// power line along the far side of the road
+	{
+		const poleMat = contourMaterial({ density: 9, rim: 0.6, near: 50, far: 220 });
+		const poles = [];
+		const wirePts = [];
+		const top = [];
+		for (let x = -110; x < CAMP.x - 20; x += 34) {
+			const y = roadY(x);
+			const p = new THREE.CylinderGeometry(0.07, 0.11, 7.5, 6);
+			p.translate(x, y + 3.75, -6.6);
+			const arm = new THREE.BoxGeometry(0.12, 0.12, 2.2);
+			arm.translate(x, y + 7, -6.6);
+			poles.push(p.toNonIndexed(), arm.toNonIndexed());
+			top.push(new THREE.Vector3(x, y + 7.05, -7.5), new THREE.Vector3(x, y + 7.05, -5.7));
+		}
+		poles.forEach((g) => g.deleteAttribute('uv'));
+		scene.add(new THREE.Mesh(mergeGeometries(poles), poleMat));
+		for (let i = 0; i + 2 < top.length; i += 2) {
+			for (const k of [0, 1]) {
+				const a = top[i + k], b = top[i + 2 + k];
+				for (let s = 0; s < 12; s++) {
+					const t0 = s / 12, t1 = (s + 1) / 12;
+					const p0 = a.clone().lerp(b, t0); p0.y -= Math.sin(t0 * Math.PI) * 0.9;
+					const p1 = a.clone().lerp(b, t1); p1.y -= Math.sin(t1 * Math.PI) * 0.9;
+					wirePts.push(p0, p1);
+				}
+			}
+		}
+		scene.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(wirePts), themeMat(new THREE.LineBasicMaterial({ color: BONE, transparent: true, opacity: 0.35 }), INKL)));
+	}
+
+	// towns
+	const town = contourMaterial({ density: 4.5, rim: 0.45, near: 70, far: 280 });
+	const lights = [];
+	function cluster(x0, x1, count, { zMin = -10, zMax = -60, hMin = 2.5, hMax = 6, roofs = 0.5, front = 0 } = {}) {
+		const list = [];
+		for (let i = 0; i < count; i++) {
+			const x = x0 + random() * (x1 - x0);
+			const far = random();
+			const z = zMin + (zMax - zMin) * far;
+			const w = 3 + random() * 6, d = 3 + random() * 6;
+			const h = hMin + (hMax - hMin) * Math.pow(random(), 1.4) * (0.6 + far * 0.8);
+			let y = Infinity;
+			for (const dx of [-w / 2, w / 2]) for (const dz of [-d / 2, d / 2]) y = Math.min(y, heightAt(x + dx, z + dz));
+			if (LAKES.some((l) => lakeMask(l, x, z) > 0.01)) continue;
+			list.push({ x, z, w, d, h, y: y - 0.3, roof: h < 5 && random() < roofs });
+			const wins = Math.floor(h / 2.6);
+			for (let k = 0; k < wins; k++) if (random() < 0.35) lights.push(new THREE.Vector3(x + (random() - 0.5) * w * 0.8, y + 1.3 + k * 2.6, z + d / 2 + 0.05));
+		}
+		for (let i = 0; i < front; i++) {
+			const x = x0 + random() * (x1 - x0);
+			const z = 7 + random() * 5;
+			const w = 3 + random() * 4, d = 3 + random() * 3, h = 2.2 + random() * 1.8;
+			list.push({ x, z, w, d, h, y: heightAt(x, z) - 0.3, roof: random() < 0.6 });
+		}
+		scene.add(new THREE.Mesh(makeBuildingSet(random, list), town));
+	}
+	cluster(-110, 150, 130, { zMin: -16, zMax: -80, hMin: 3, hMax: 22, roofs: 0.15 });
+	cluster(228, 280, 26, { zMin: -14, zMax: -40, hMin: 2.4, hMax: 7 });
+	cluster(640, 690, 22, { zMin: -14, zMax: -28, hMin: 2.4, hMax: 6 });
+	// the pickup: Atmosphere, a low lounge with a canopy
+	scene.add(new THREE.Mesh(makeBuildingSet(random, [
+		{ x: 6, z: -11.5, w: 14, d: 7, h: 4.2, y: roadY(6) - 0.2 },
+		{ x: 6, z: -7.4, w: 10, d: 1.6, h: 0.25, y: roadY(6) + 3.1 }
+	]), contourMaterial({ density: 6, rim: 0.6, glow: 0.02 })));
+	lights.push(...[-1, 2, 5, 8, 11].map((dx) => new THREE.Vector3(dx, roadY(6) + 1.6, -7.95)));
+	{
+		const g = new THREE.BufferGeometry().setFromPoints(lights);
+		scene.add(new THREE.Points(g, themeMat(new THREE.PointsMaterial({ color: GOLD, size: 0.22, sizeAttenuation: true, transparent: true, opacity: 0.9 }), OCHRE)));
+	}
+
+	// acacias: a handful of shapes, many instances
+	const treeMat = contourMaterial({ density: 7, rim: 0.55, near: 50, far: 260 });
+	const variants = Array.from({ length: 7 }, () => acaciaGeometry(random));
+	const placements = variants.map(() => []);
+	const tryTree = (x, z, s) => {
+		if (LAKES.some((l) => lakeMask(l, x, z + 2) > 0.001)) return;
+		if (Math.abs(z) < 7) return;
+		const m = new THREE.Matrix4().compose(
+			new THREE.Vector3(x, heightAt(x, z) - 0.1, z),
+			new THREE.Quaternion().setFromEuler(new THREE.Euler(0, random() * Math.PI * 2, 0)),
+			new THREE.Vector3(s, s * (0.85 + random() * 0.3), s)
+		);
+		placements[Math.floor(random() * variants.length)].push(m);
+	};
+	for (let i = 0; i < 650; i++) {
+		const x = 90 + random() * (L + 140);
+		const density = ss(x, 160, 640);
+		if (random() > density) continue;
+		const z = -10 - Math.pow(random(), 1.3) * 110;
+		tryTree(x, z, 0.85 + random() * 0.6);
+	}
+	// a grove around the camp
+	for (let i = 0; i < 16; i++) {
+		const a = random() * Math.PI * 2, r = 14 + random() * 34;
+		const x = CAMP.x + Math.cos(a) * r, z = CAMP.z - 4 + Math.sin(a) * r * 0.5;
+		if (z > 2) continue;
+		tryTree(x, z, 1 + random() * 0.5);
+	}
+	// now and then something passes between the camera and the bus: a building in town, an acacia in the Rift
+	{
+		const front = [[-30, 'b'], [58, 'b'], [150, 't'], [212, 't'], [262, 'b'], [338, 't'], [420, 't'], [478, 'b'], [560, 't'], [628, 't'], [672, 'b'], [748, 't'], [820, 't']];
+		const list = [];
+		for (const [x, kind] of front) {
+			const z = 10 + random() * 3.5;
+			if (kind === 'b') {
+				const w = 5 + random() * 4, d = 3 + random() * 2, h = 3.2 + random() * 3;
+				let y = Infinity;
+				for (const dx of [-w / 2, w / 2]) for (const dz of [-d / 2, d / 2]) y = Math.min(y, heightAt(x + dx, z + dz));
+				list.push({ x, z, w, d, h, y: y - 0.3, roof: random() < 0.6 });
+			} else {
+				placements[Math.floor(random() * variants.length)].push(new THREE.Matrix4().compose(
+					new THREE.Vector3(x, heightAt(x, z) - 0.1, z),
+					new THREE.Quaternion().setFromEuler(new THREE.Euler(0, random() * Math.PI * 2, 0)),
+					new THREE.Vector3(1.15, 1.1, 1.15)
+				));
+			}
+		}
+		scene.add(new THREE.Mesh(makeBuildingSet(random, list), town));
+	}
+
+	variants.forEach((g, i) => {
+		const list = placements[i];
+		if (!list.length) return;
+		const im = new THREE.InstancedMesh(g, treeMat, list.length);
+		list.forEach((m, k) => im.setMatrixAt(k, m));
+		im.frustumCulled = false;
+		scene.add(im);
+	});
+
+	// roadside scrub in the foreground for parallax
+	if (false) {
+		const shrubMat = contourMaterial({ density: 10, rim: 0.5, near: 20, far: 160, line: 0.8 });
+		const shapes = Array.from({ length: 4 }, () => shrubGeometry(random));
+		const sets = shapes.map(() => []);
+		for (let i = 0; i < 900; i++) {
+			const x = -100 + random() * (L + 100);
+			const z = 5.8 + random() * 6;
+			if (x < 150 && random() < 0.7) continue;
+			const s = 0.6 + random() * 0.9;
+			sets[i % shapes.length].push(new THREE.Matrix4().compose(
+				new THREE.Vector3(x, heightAt(x, z) - 0.05, z),
+				new THREE.Quaternion().setFromEuler(new THREE.Euler(0, random() * 6, 0)),
+				new THREE.Vector3(s, s, s)
+			));
+		}
+		shapes.forEach((g, i) => {
+			const im = new THREE.InstancedMesh(g, shrubMat, sets[i].length);
+			sets[i].forEach((m, k) => im.setMatrixAt(k, m));
+			im.frustumCulled = false;
+			scene.add(im);
+		});
+	}
+
+	// the camp: ridge tents and bell tents on the bluff, lit from inside
+	{
+		const fabric = contourMaterial({ density: 9, rim: 0.7, near: 40, far: 220, glow: 0.05 });
+		const ridge = ridgeTentGeometry();
+		const bell = bellTentGeometry();
+		const tents = [];
+		const glowPts = [];
+		const spots = [];
+		for (let i = 0; i < 26; i++) {
+			const x = CAMP.x - 26 + random() * 46;
+			const z = CAMP.z - 3 - random() * 16;
+			if (spots.some((s) => Math.hypot(s.x - x, s.z - z) < 4.2)) continue;
+			if (LAKES.some((l) => lakeMask(l, x, z) > 0.001)) continue;
+			spots.push({ x, z });
+			const isBell = random() < 0.3;
+			const g = (isBell ? bell : ridge).clone();
+			const s = isBell ? 0.9 + random() * 0.2 : 0.95 + random() * 0.15;
+			g.scale(s, s, s);
+			g.rotateY(-0.4 + random() * 0.8);
+			g.translate(x, heightAt(x, z) - 0.05, z);
+			for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+			tents.push(g.index ? g.toNonIndexed() : g);
+			glowPts.push(new THREE.Vector3(x, heightAt(x, z) + 0.5, z + 1));
+		}
+		scene.add(new THREE.Mesh(mergeGeometries(tents), fabric));
+		scene.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(glowPts), themeMat(new THREE.PointsMaterial({ color: GOLD, size: 0.5, transparent: true, opacity: 0.75 }), OCHRE)));
+		const warm = new THREE.PointLight(GOLD, 30, 40, 1.6);
+		warm.position.set(CAMP.x, heightAt(CAMP.x, CAMP.z) + 3, CAMP.z - 8);
+		scene.add(warm);
+	}
+
+	// the bus
+	// the procedural van shows straight away; the accurate model replaces it once it has loaded
+	let bus = createBus({ lower: '#121212', upper: '#ece6d9', envIntensity: 0.55, rackLuggage: false });
+	scene.add(bus);
+	// the detailed van is about 1 MB: wait until the page has loaded and the browser is idle, then swap it in
+	const whenIdle = (fn) => {
+		const go = () => ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 1200));
+		if (document.readyState === 'complete') go();
+		else addEventListener('load', go, { once: true });
+	};
+	if (vanUrl) whenIdle(() => {
+		const look = { upper: '#ece6d9', lower: '#141414', rim: '#ece6d9', bumper: '#d9d3c6', roofRack: true, headlights: 0.8, envIntensity: 0.6, shadows: false };
+		// the compressed model needs a WebAssembly decoder; where a page blocks that, fall back to the plain copy
+		loadCamperVan(vanUrl, look)
+			.catch((err) => (vanFallbackUrl ? loadCamperVan(vanFallbackUrl, look) : Promise.reject(err)))
+			.then((van) => {
+				van.position.copy(bus.position);
+				van.rotation.copy(bus.rotation);
+				scene.remove(bus);
+				bus = van;
+				scene.add(bus);
+			})
+			.catch((err) => console.warn('van model did not load', err));
+	});
+	const keyLight = new THREE.DirectionalLight('#f3eee4', 1.5);
+	keyLight.position.copy(KEY).multiplyScalar(30);
+	scene.add(keyLight, keyLight.target);
+	const rimLight = new THREE.DirectionalLight(GOLD, 1.2);
+	scene.add(rimLight, rimLight.target);
+	scene.add(new THREE.HemisphereLight('#8a8780', '#0a0a0a', 0.55));
+	const headlight = new THREE.SpotLight('#fff1d6', 60, 40, 0.42, 0.6, 1.4);
+	scene.add(headlight, headlight.target);
+
+	// labels
+	const anchors = [];
+	function label(text, x, y, z, cls = '') {
+		if (!labels) return;
+		const el = document.createElement('div');
+		el.className = `jl ${cls}`;
+		el.innerHTML = text;
+		labels.appendChild(el);
+		anchors.push({ el, p: new THREE.Vector3(x, y, z) });
+	}
+
+	// ------------------------------------------------------------ motion
+	const state = { end: 0, endTarget: 0, time: 0, energy: 0, p: 0, target: 0, dist: 0, last: performance.now(), t0: performance.now(), mode: 'side', modeT: 0, modeTarget: 0, running: true, w: 1, h: 1 };
+	const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
+	// the cursor nudges the camera around the bus, just enough to show the world has depth
+	const tilt = { x: 0, y: 0, tx: 0, ty: 0 };
+	const pivot = new THREE.Vector3(), orbit = new THREE.Quaternion(), tiltE = new THREE.Euler();
+	const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const onPointer = (e) => {
+		if (e.pointerType !== 'mouse' || still) return;
+		tilt.tx = (e.clientX / innerWidth) * 2 - 1;
+		tilt.ty = (e.clientY / innerHeight) * 2 - 1;
+	};
+	const onLeave = () => { tilt.tx = 0; tilt.ty = 0; };
+	addEventListener('pointermove', onPointer, { passive: true });
+	// on phones, tilting the phone swings the camera the same way the mouse does on a desktop.
+	// The rest angle follows slowly, so whatever way you hold the phone becomes the centre.
+	let rest = null;
+	const onTilt = (e) => {
+		if (e.beta == null || e.gamma == null || still) return;
+		const portrait = !screen.orientation || screen.orientation.type.startsWith('portrait');
+		const side = portrait ? e.gamma : e.beta, fwd = portrait ? e.beta : e.gamma;
+		if (!rest) rest = { side, fwd };
+		rest.side += (side - rest.side) * 0.004;
+		rest.fwd += (fwd - rest.fwd) * 0.004;
+		tilt.tx = clamp((side - rest.side) / 22, -1, 1);
+		tilt.ty = clamp((fwd - rest.fwd) / 22, -1, 1);
+	};
+	addEventListener('deviceorientation', onTilt);
+	document.addEventListener('mouseleave', onLeave);
+	const tmp = new THREE.Vector3();
+
+	function busPose(p) {
+		const x = p * L;
+		const y = roadY(x);
+		const ahead = roadY(x + 1.2), behind = roadY(x - 1.2);
+		return { x, y, pitch: Math.atan2(ahead - behind, 2.4) };
+	}
+	function framing(p, out, look) {
+		const { x, y } = busPose(p);
+		// side-on, a little above, looking slightly into the scene so depth reads
+		const arrive = ss(p, 0.93, 1) * 0.5;
+		const e = ss(state.end, 0, 1);
+		const end = Math.max(arrive, e);
+		const sway = Math.sin(state.time * 0.15) * 2 * e;
+		out.set(x - 1 - end * 6 + sway, y + 4.2 + end * 9, 30 + end * 14);
+		look.set(x + 3 + end * 34, y + 3.6 + end * 6, -12 - end * 60);
+	}
+
+	function resize() {
+		const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
+		if (w === state.w && h === state.h) return;
+		state.w = w; state.h = h;
+		renderer.setSize(w, h, false);
+		cam.aspect = w / h;
+		// keep the bus a sensible size on tall phones
+		cam.fov = w / h < 0.8 ? 50 : w / h < 1.2 ? 40 : 30;
+		cam.updateProjectionMatrix();
+	}
+
+	function frame(now, snap = false) {
+		resize();
+		const dt = Math.min(0.05, (now - state.last) / 1000);
+		state.last = now;
+		const prev = state.p;
+		state.p = snap ? state.target : state.p + (state.target - state.p) * (1 - Math.exp(-dt * 4));
+		if (Math.abs(state.target - state.p) < 1e-5) state.p = state.target;
+		const moved = (state.p - prev) * L;
+		state.dist += moved;
+		const time = (now - state.t0) / 1000;
+		state.time = time;
+		state.end += (state.endTarget - state.end) * (1 - Math.exp(-dt * 3));
+		state.first ??= time;
+		SHARED.uReveal.value = Math.min(1, ss(time - state.first, 0.3, 5.5));
+		SHARED.uEnergy.value = state.energy;
+		const phase = beat?.() ?? ((time * 124) / 60) % 1;
+		SHARED.uKick.value = Math.exp(-phase * 5.5);
+		SHARED.uPhase.value = phase;
+		SHARED.uTime.value = time;
+		SHARED.uMoonR.value = 0.04 + 0.035 * ss(state.p, 0.2, 1) + 0.02 * ss(state.end, 0, 1);
+
+		const pose = busPose(state.p);
+		bus.position.set(pose.x, pose.y, LANE_Z);
+		SHARED.uBus.value.copy(bus.position);
+		bus.rotation.set(0, 0, pose.pitch);
+		driveBus(bus, state.dist, time, Math.abs(moved) / Math.max(dt, 1e-3) > 0.5 ? 1 : 0);
+		headlight.position.set(pose.x + 2.2, pose.y + 0.8, LANE_Z);
+		headlight.target.position.set(pose.x + 14, pose.y - 0.5, LANE_Z);
+		keyLight.target.position.set(pose.x, pose.y, 0);
+		keyLight.position.copy(KEY).multiplyScalar(30).add(keyLight.target.position);
+		rimLight.target.position.set(pose.x, pose.y, 0);
+		rimLight.position.copy(MOON).multiplyScalar(30).add(rimLight.target.position);
+
+		framing(state.p, camPos, camLook);
+		const k = 1 - Math.exp(-dt * 3);
+		tilt.x += (tilt.tx - tilt.x) * k;
+		tilt.y += (tilt.ty - tilt.y) * k;
+		// orbit the whole camera rig around the van, so the van holds its place and the land swings behind it
+		pivot.set(pose.x, pose.y + 1.2, LANE_Z);
+		orbit.setFromEuler(tiltE.set(-tilt.y * 0.22, -tilt.x * 0.9, 0, 'YXZ'));
+		camPos.sub(pivot).applyQuaternion(orbit).add(pivot);
+		camLook.sub(pivot).applyQuaternion(orbit).add(pivot);
+		cam.position.copy(camPos);
+		cam.lookAt(camLook);
+		sky.position.copy(cam.position);
+		renderer.render(scene, cam);
+
+		for (const a of anchors) {
+			tmp.copy(a.p).project(cam);
+			const vis = tmp.z < 1 && tmp.x > -1.2 && tmp.x < 1.2;
+			a.el.style.opacity = vis ? String(1 - ss(Math.abs(tmp.x), 0.8, 1.1)) : '0';
+			if (vis) a.el.style.transform = `translate(${((tmp.x + 1) / 2) * state.w}px, ${((1 - tmp.y) / 2) * state.h}px)`;
+		}
+	}
+
+	let raf = 0;
+	let paused = false;
+	const loop = (now) => {
+		if (!paused) frame(now);
+		else state.last = now;
+		if (state.running) raf = requestAnimationFrame(loop);
+	};
+	raf = requestAnimationFrame(loop);
+
+	return {
+		scene,
+		label,
+		setProgress(p, { immediate = false } = {}) {
+			state.target = clamp(p, 0, 1);
+			if (immediate) {
+				state.p = state.target;
+			}
+		},
+		setEnd(e) {
+			state.endTarget = clamp(e, 0, 1);
+		},
+		// iOS only hands out motion after asking, and only from a tap: call this from one
+		enableMotion() {
+			const D = window.DeviceOrientationEvent;
+			if (D && typeof D.requestPermission === 'function') D.requestPermission().catch(() => {});
+		},
+		// stop drawing while something covers the whole screen (the menu)
+		setPaused(v) {
+			paused = !!v;
+		},
+		setTheme(t) {
+			const light = t === 'light';
+			SHARED.uLight.value = light ? 1 : 0;
+			for (const m of themed) m.material.color.copy(light ? m.light : m.dark);
+		},
+		setEnergy(v) {
+			state.energy = clamp(v, 0, 1);
+		},
+		get progress() {
+			return state.p;
+		},
+		renderNow() {
+			state.p = state.target;
+			state.end = state.endTarget;
+			state.t0 = performance.now() - 5000;
+			frame(performance.now(), true);
+		},
+		stop() {
+			state.running = false;
+			cancelAnimationFrame(raf);
+		},
+		dispose() {
+			state.running = false;
+			cancelAnimationFrame(raf);
+			removeEventListener('pointermove', onPointer);
+			removeEventListener('deviceorientation', onTilt);
+			document.removeEventListener('mouseleave', onLeave);
+			renderer.dispose();
+		}
+	};
+}
