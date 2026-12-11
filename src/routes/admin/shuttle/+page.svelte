@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { routeStops } from '#lib/config/edition.ts';
+	import { shuttleStops as routeStops } from '#lib/shuttle/geo.ts';
 	import { STATUSES, STATUS_EMOJI, STATUS_LABEL, type BusStatus } from '#lib/shuttle/types.ts';
 	import { formatDeparture, isoToAddisLocal } from '#lib/shuttle/format.ts';
 	import type { PageProps } from './$types';
@@ -12,7 +12,7 @@
 		{ label: '🎒 Boarding', status: 'boarding', at: 0 },
 		{ label: '🚌 Left Addis', status: 'departed', at: 0.02 },
 		...routeStops
-			.filter((s) => s.id === 'mojo' || s.id === 'meki')
+			.filter((s) => s.id === 'mojo')
 			.map((s) => ({ label: `📍 At ${s.name}`, status: 'en_route' as const, at: s.at })),
 		{ label: '🍲 Lunch in Ziway', status: 'lunch_break', at: routeStops.find((s) => s.id === 'ziway')?.at ?? 0.74 },
 		{ label: '🛣️ Back on the road', status: 'en_route', at: (routeStops.find((s) => s.id === 'ziway')?.at ?? 0.74) + 0.02 },
@@ -82,7 +82,7 @@
 								</select>
 							</label>
 							<label class="field grow">Note for riders
-								<input name="note" value={t.note} maxlength="200" placeholder="Flat tyre near Meki, back in 20 minutes" />
+								<input name="note" value={t.note} maxlength="200" placeholder="Flat tyre past Mojo, back in 20 minutes" />
 							</label>
 							<button class="btn">Update</button>
 						</div>

@@ -3,8 +3,7 @@
   the lunch stop and every bus where it is right now.
 -->
 <script lang="ts">
-	import { routeStops } from '#lib/config/edition.ts';
-	import { EXTRA_TOWNS, LAKES, ROAD, ROAD_KM, STOP_COORDS, positionAt } from './geo.ts';
+	import { EXTRA_TOWNS, LAKES, ROAD, ROAD_KM, STOP_COORDS, positionAt, shuttleStops } from './geo.ts';
 	import type { PickupPoint } from './types.ts';
 
 	interface MapBus {
@@ -29,11 +28,11 @@
 
 	/** Which side of its dot each stop's label sits, so labels miss the lakes and pins. */
 	const SIDE: Record<string, 'left' | 'right' | 'below'> = { addis: 'left', ziway: 'left', langano: 'below' };
-	const stops = routeStops.filter((s) => STOP_COORDS[s.id]).map((s) => ({ ...s, ll: STOP_COORDS[s.id] }));
+	const stops = shuttleStops.filter((s) => STOP_COORDS[s.id]).map((s) => ({ ...s, ll: STOP_COORDS[s.id] }));
 </script>
 
 <figure>
-	<svg viewBox="0 0 {W} {H}" role="img" aria-label="Map of the road from Addis Ababa to Lake Langano via Mojo, Meki and Ziway">
+	<svg viewBox="0 0 {W} {H}" role="img" aria-label="Map of the road from Addis Ababa to Lake Langano via Mojo and Ziway">
 		{#each LAKES as lake (lake.name)}
 			{@const [cl, cg] = lakeCentre(lake.outline)}
 			<path d={path(lake.outline, true)} class="lake" />

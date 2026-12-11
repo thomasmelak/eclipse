@@ -3,7 +3,7 @@
   and the lunch stop called out.
 -->
 <script lang="ts">
-	import { routeStops } from '#lib/config/edition.ts';
+	import { shuttleStops as routeStops } from './geo.ts';
 
 	let { progress, lunchStopId = 'ziway', lunchLabel = 'Lunch' }: { progress: number; lunchStopId?: string; lunchLabel?: string } =
 		$props();

@@ -28,7 +28,6 @@ export const ROAD: [number, number][] = [
 export const STOP_COORDS: Record<string, [number, number]> = {
 	addis: [8.9893, 38.7839],
 	mojo: [8.587, 39.123],
-	meki: [8.153, 38.822],
 	ziway: [7.93, 38.716],
 	langano: [7.62, 38.71]
 };
@@ -96,8 +95,13 @@ function geoAt(f: number): [number, number] {
 	return ROAD[ROAD.length - 1];
 }
 
+/**
+ * Stops the bus calls at, in order. The road passes Meki but the bus doesn't stop there.
+ */
+export const shuttleStops = routeStops.filter((s) => s.id !== 'meki');
+
 /** [routeStops scale, real-road fraction] pairs, used to translate between the two. */
-const anchors = routeStops
+const anchors = shuttleStops
 	.filter((s) => STOP_COORDS[s.id])
 	.map((s) => [s.at, geoFractionOf(...STOP_COORDS[s.id])] as const);
 
