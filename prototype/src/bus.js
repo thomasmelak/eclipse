@@ -30,6 +30,7 @@ export function createBus({
 	const chrome = new THREE.MeshPhysicalMaterial({ color: '#e8ecef', metalness: 1, roughness: 0.12, envMapIntensity: envIntensity * 1.3 });
 	const rubber = new THREE.MeshStandardMaterial({ color: '#141414', roughness: 0.85 });
 	const glass = new THREE.MeshPhysicalMaterial({
+		name: 'Glass',
 		color: '#0d1a22',
 		metalness: 0.1,
 		roughness: 0.04,

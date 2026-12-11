@@ -35,7 +35,11 @@
 		const max = journey.offsetHeight - innerHeight;
 		const tail = (journey.querySelector('.end-space') as HTMLElement).offsetHeight;
 		const drive = Math.max(1, max - tail);
-		const p = Math.min(1, Math.max(0, scrollY / drive));
+		const at = routeStops.map((s) => s.at);
+		const u = Math.min(1, Math.max(0, scrollY / drive));
+		// every leg gets the same scroll (not to scale), mapped to the real stop positions
+		const seg = Math.min(at.length - 2, Math.floor(u * (at.length - 1)));
+		const p = at[seg] + (at[seg + 1] - at[seg]) * (u * (at.length - 1) - seg);
 		const e = Math.min(1, Math.max(0, (scrollY - drive) / Math.max(1, tail)));
 		world.focus(p, e);
 		progress = p;
@@ -59,7 +63,7 @@
 
 <svelte:window onscroll={onScroll} onresize={onScroll} />
 
-<section class="journey" style:height="{routeStops.length * 120 + 220}svh" bind:this={journey}>
+<section class="journey" bind:this={journey}>
 	<header class="hero-copy">
 		<h1 class="mega">Eclipse</h1>
 		<p class="coords">{currentEdition.location}<br />{formatDay(currentEdition.startDate)} to {formatDay(currentEdition.endDate)}</p>
@@ -67,7 +71,7 @@
 	</header>
 	{#each routeStops as stop, i (stop.id)}
 		{@const c = copy[stop.id]}
-		<article class="chap" style:top="calc({stop.at} * (100% - 220svh) + {i === 0 ? 95 : 30}svh)">
+		<article class="chap" style:top="calc({i / (routeStops.length - 1)} * (var(--drive) - 65svh) + 95svh)">
 			<p class="chap-at">{stop.name}</p>
 			<h2>{c[0]}</h2>
 			<p>{c[1]}</p>

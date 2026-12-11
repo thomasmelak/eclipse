@@ -5,6 +5,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createBus, driveBus } from './bus.js';
 import { loadCamperVan } from './camper-van.js';
+import { createParty } from './party.js';
 
 export const ROAD_LENGTH = 900;
 const L = ROAD_LENGTH;
@@ -149,7 +150,7 @@ const LINES = /* glsl */ `
 		float d = abs(fract(h - .5) - .5);
 		return 1. - smoothstep(w * width * .5, w * width * .5 + w, d);
 	}`;
-function contourMaterial({ density = 6, index = 5, fill = 1, line = 1, rim = 0.35, near = 60, far = 260, glow = 0 } = {}) {
+function contourMaterial({ density = 6, index = 5, fill = 1, line = 1, rim = 0.35, near = 60, far = 260, glow = 0, tint = null, tintL = null } = {}) {
 	return new THREE.ShaderMaterial({
 		uniforms: {
 			...SHARED,
@@ -160,7 +161,10 @@ function contourMaterial({ density = 6, index = 5, fill = 1, line = 1, rim = 0.3
 			uRim: { value: rim },
 			uNear: { value: near },
 			uFar: { value: far },
-			uGlow: { value: glow }
+			uGlow: { value: glow },
+			uTint: { value: new THREE.Color(tint || '#000000') },
+			uTintL: { value: new THREE.Color(tintL || '#000000') },
+			uTintAmt: { value: tint ? 1 : 0 }
 		},
 		vertexShader: VERT,
 		fragmentShader: /* glsl */ `
@@ -168,6 +172,7 @@ function contourMaterial({ density = 6, index = 5, fill = 1, line = 1, rim = 0.3
 			uniform float uDensity, uIndex, uFill, uLine, uRim, uNear, uFar, uGlow, uReveal, uTime, uEnergy, uKick, uPhase;
 			uniform vec3 uBus;
 			uniform float uLight; uniform vec3 uPaper, uInkL, uOchre;
+			uniform vec3 uTint, uTintL; uniform float uTintAmt;
 			varying vec3 vW; varying vec3 vN;
 			${LINES}
 			void main(){
@@ -186,7 +191,10 @@ function contourMaterial({ density = 6, index = 5, fill = 1, line = 1, rim = 0.3
 				// with sound on the lines breathe with the kick: they dim between beats and flare on each one
 				// (only brightness changes; nothing moves or scales)
 				float pulse = mix(1., .45 + 1.15 * uKick, uEnergy);
-				col += uBone * lines * (.16 + .84 * lam) * uLine * pulse;
+				// a tinted material (the acacias) draws its lines in its own colour and carries a little of it in the fill
+				vec3 lineCol = mix(uBone, uTint, uTintAmt);
+				col = mix(col, uTint * (.10 + lam * .16), uTintAmt);
+				col += lineCol * lines * (.16 + .84 * lam) * uLine * pulse;
 				float ring = 0.;
 				col += uBone * rim;
 				col += uGold * uGlow;
@@ -198,7 +206,9 @@ function contourMaterial({ density = 6, index = 5, fill = 1, line = 1, rim = 0.3
 					// paper shaded by the key light, ink lines, a pencil edge on silhouettes
 					float fog = smoothstep(uNear, uFar, d);
 					vec3 paper = uPaper * (.88 + lam * .16) * mix(1., .95, uFill * (1. - lam));
-					vec3 lc = mix(paper, uInkL, clamp(lines * (.62 + .38 * lam) * uLine * (1.05 - fog * .75) * pulse, 0., .95));
+					paper = mix(paper, mix(paper, uTintL, .3 + lam * .06), uTintAmt);
+					vec3 ink = mix(uInkL, uTintL, uTintAmt);
+					vec3 lc = mix(paper, ink, clamp(lines * (.62 + .38 * lam) * uLine * (1.05 - fog * .75) * pulse, 0., .95));
 					lc = mix(lc, uInkL, clamp(pow(1. - abs(dot(N, V)), 3.) * uRim * .9, 0., .6));
 					lc = mix(lc, uOchre, clamp(lines * ring * 1.4 + uGlow * 4., 0., .9));
 					lc = mix(lc, uPaper * .97, fog * .7);
@@ -310,12 +320,12 @@ function roadMaterial() {
 				float edge = 1. - smoothstep(.06, .06 + aw, abs(abs(z) - 3.55));
 				float dash = step(.5, fract(vW.x / 6.)) * (1. - smoothstep(.07, .07 + aw, abs(z)));
 				float grain = fract(sin(dot(floor(vW.xz * 6.), vec2(12.9, 78.2))) * 43758.5);
-				vec3 col = vec3(.028 + grain * .01);
+				vec3 col = vec3(.11 + grain * .02);
 				col += uBone * (edge * .55 + dash * .7);
 				float d = length(vW - cameraPosition);
 				col = mix(col, uFog, smoothstep(60., 260., d));
 				if (uLight > .5) {
-					vec3 rc = uInkL * (1.2 + grain * .4);
+					vec3 rc = mix(uInkL, uPaper, .38 + grain * .05);
 					rc = mix(rc, uPaper, edge * .8 + dash * .9);
 					col = mix(rc, uPaper * .97, smoothstep(60., 260., d));
 				}
@@ -432,6 +442,99 @@ function makeBuildingSet(random, list) {
 	}
 	geos.forEach((g) => { for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); });
 	return mergeGeometries(geos.map((g) => (g.index ? g.toNonIndexed() : g)));
+}
+
+
+// Addis landmarks, built from a few solids each so they read in silhouette
+function makeAddisSkyline(random, lights) {
+	const parts = [], crown = [];
+	const keep = (g, list = parts) => {
+		for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+		list.push(g.index ? g.toNonIndexed() : g);
+	};
+	const put = (g, x, y, z, { ry = 0, list = parts } = {}) => { if (ry) g.rotateY(ry); g.translate(x, y, z); keep(g, list); };
+	const ground = (x, z, r) => {
+		let y = Infinity;
+		for (const dx of [-r, 0, r]) for (const dz of [-r, 0, r]) y = Math.min(y, heightAt(x + dx, z + dz));
+		return y - 0.3;
+	};
+	const box = (w, h, d) => new THREE.BoxGeometry(w, h, d).translate(0, h / 2, 0);
+	const cyl = (rt, rb, h, seg = 24) => new THREE.CylinderGeometry(rt, rb, h, seg).translate(0, h / 2, 0);
+	const dome = (r, squash = 1) => new THREE.SphereGeometry(r, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, squash, 1);
+
+	// Commercial Bank of Ethiopia headquarters: the tallest thing in the city, a tapering tower with a glass crown and a spire
+	{
+		const x = 46, z = -60, y = ground(x, z, 7);
+		put(box(16, 5, 11), x, y, z);
+		put(cyl(3.1, 3.9, 36, 8), x, y + 5, z, { ry: Math.PI / 8 });
+		put(cyl(0.5, 3.1, 7, 8), x, y + 41, z, { ry: Math.PI / 8 });
+		put(cyl(0.12, 0.2, 6, 6), x, y + 47.5, z);
+		for (let k = 0; k < 12; k++) if (random() < 0.55) lights.push(new THREE.Vector3(x + (random() - 0.5) * 4, y + 7 + k * 2.6, z + 3.9));
+	}
+	// Holy Trinity Cathedral: a long stone nave, a big dome on a drum, little domed turrets at the corners
+	{
+		const x = -30, z = -33, y = ground(x, z, 8);
+		put(box(17, 7.5, 8.5), x, y, z);
+		put(box(6, 10, 6), x - 7.4, y, z);
+		put(cyl(2.7, 2.9, 3, 24), x + 1, y + 7.5, z);
+		put(dome(2.9, 1.15), x + 1, y + 10.5, z);
+		put(cyl(0.45, 0.55, 1.4, 12), x + 1, y + 13.7, z);
+		put(box(0.14, 1.4, 0.14), x + 1, y + 15.1, z);
+		put(box(0.8, 0.14, 0.14), x + 1, y + 15.9, z);
+		for (const [dx, dz] of [[-9.6, 2.3], [-9.6, -2.3], [-5.2, 2.3], [7.6, 3.4], [7.6, -3.4]]) {
+			put(cyl(0.55, 0.6, 2.2, 12), x + dx, y + (dx < -5 ? 10 : 7.5), z + dz);
+			put(dome(0.6, 1.4), x + dx, y + (dx < -5 ? 12.2 : 9.7), z + dz);
+		}
+	}
+	// Tiglachin: the slender obelisk with a star on top
+	{
+		const x = 20, z = -27, y = ground(x, z, 4);
+		put(box(7, 1.4, 7), x, y, z);
+		put(box(4.4, 1.2, 4.4), x, y + 1.4, z);
+		put(cyl(0.55, 1.15, 22, 4), x, y + 2.6, z, { ry: Math.PI / 4 });
+		const star = new THREE.Shape();
+		for (let i = 0; i < 10; i++) {
+			const a = Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 0.62 : 1.5;
+			i ? star.lineTo(Math.cos(a) * r, Math.sin(a) * r) : star.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+		}
+		const sg = new THREE.ExtrudeGeometry(star, { depth: 0.35, bevelEnabled: false }).translate(0, 0, -0.175);
+		put(sg, x, y + 26.2, z, { list: crown });
+	}
+	// African Union headquarters: the tall slab and the round conference hall beside it
+	{
+		const x = 98, z = -66, y = ground(x, z, 10);
+		put(cyl(10, 10.5, 5, 40), x - 12, y, z + 4);
+		put(dome(10, 0.32), x - 12, y + 5, z + 4);
+		put(box(8, 31, 5.5), x + 4, y, z);
+		put(box(9, 1.2, 6.5), x + 4, y + 31, z);
+		for (let k = 0; k < 10; k++) if (random() < 0.5) lights.push(new THREE.Vector3(x + 4 + (random() - 0.5) * 6, y + 3 + k * 2.8, z + 2.8));
+	}
+	// City Hall: a long civic block with its central tower
+	{
+		const x = 140, z = -48, y = ground(x, z, 12);
+		put(box(30, 7, 8), x, y, z);
+		put(box(12, 9.5, 9), x, y, z);
+		put(box(4, 22, 4), x, y, z);
+		put(cyl(0.01, 3.1, 3.5, 4), x, y + 22, z, { ry: Math.PI / 4 });
+	}
+	// and the tower cranes: the city is always being built
+	for (const [x, z, h, a] of [[-8, -50, 27, 0.4], [72, -46, 31, -0.3], [120, -72, 25, 0.9], [-72, -62, 21, -0.6], [180, -58, 19, 0.2]]) {
+		const y = ground(x, z, 1.5);
+		put(box(0.7, h, 0.7), x, y, z);
+		const jib = new THREE.Group();
+		const pieces = [
+			new THREE.BoxGeometry(18, 0.55, 0.55).translate(7, h + 0.4, 0),
+			new THREE.BoxGeometry(6, 0.55, 0.55).translate(-3.5, h + 0.4, 0),
+			new THREE.BoxGeometry(1.6, 1.3, 1.1).translate(-5.6, h - 0.2, 0),
+			new THREE.BoxGeometry(1, 0.9, 1).translate(0.7, h - 0.6, 0.6),
+			new THREE.CylinderGeometry(0.05, 0.45, 3, 4).translate(0, h + 2.1, 0),
+			new THREE.BoxGeometry(0.06, 5, 0.06).translate(11, h - 2.2, 0)
+		];
+		for (const g of pieces) put(g.rotateY(a), x, y, z);
+		void jib;
+	}
+	const geo = mergeGeometries(parts);
+	return { geo, star: mergeGeometries(crown) };
 }
 
 // ------------------------------------------------------------ stage
@@ -563,7 +666,13 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		}
 		scene.add(new THREE.Mesh(makeBuildingSet(random, list), town));
 	}
-	cluster(-110, 150, 130, { zMin: -16, zMax: -80, hMin: 3, hMax: 22, roofs: 0.15 });
+	// Addis: lower blocks around a handful of real landmarks
+	cluster(-110, 190, 95, { zMin: -18, zMax: -85, hMin: 3, hMax: 12, roofs: 0.2 });
+	{
+		const sky = makeAddisSkyline(random, lights);
+		scene.add(new THREE.Mesh(sky.geo, town));
+		scene.add(new THREE.Mesh(sky.star, contourMaterial({ density: 8, rim: 0.8, near: 70, far: 280, glow: 0.18 })));
+	}
 	cluster(228, 280, 26, { zMin: -14, zMax: -40, hMin: 2.4, hMax: 7 });
 	cluster(640, 690, 22, { zMin: -14, zMax: -28, hMin: 2.4, hMax: 6 });
 	// the pickup: Atmosphere, a low lounge with a canopy
@@ -578,7 +687,8 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 	}
 
 	// acacias: a handful of shapes, many instances
-	const treeMat = contourMaterial({ density: 7, rim: 0.55, near: 50, far: 260 });
+	// the one bit of colour in the landscape: acacia green, bright lines by night, deep olive ink by day
+	const treeMat = contourMaterial({ density: 7, rim: 0.55, near: 50, far: 260, tint: '#9fd068', tintL: '#3d7a1c' });
 	const variants = Array.from({ length: 7 }, () => acaciaGeometry(random));
 	const placements = variants.map(() => []);
 	const tryTree = (x, z, s) => {
@@ -695,6 +805,9 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 	// the procedural van shows straight away; the accurate model replaces it once it has loaded
 	let bus = createBus({ lower: '#121212', upper: '#ece6d9', envIntensity: 0.55, rackLuggage: false });
 	scene.add(bus);
+	// at night the bus is a party: coloured light inside, a speaker stack on the roof
+	const party = createParty();
+	party.attach(bus);
 	// the detailed van is about 1 MB: wait until the page has loaded and the browser is idle, then swap it in
 	const whenIdle = (fn) => {
 		const go = () => ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 1200));
@@ -712,6 +825,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 				scene.remove(bus);
 				bus = van;
 				scene.add(bus);
+				party.attach(bus);
 			})
 			.catch((err) => console.warn('van model did not load', err));
 	});
@@ -759,8 +873,11 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		if (!rest) rest = { side, fwd };
 		rest.side += (side - rest.side) * 0.004;
 		rest.fwd += (fwd - rest.fwd) * 0.004;
-		tilt.tx = clamp((side - rest.side) / 22, -1, 1);
-		tilt.ty = clamp((fwd - rest.fwd) / 22, -1, 1);
+		// a few degrees of hand wobble do nothing, and a full swing needs a deliberate ~45 degree tilt
+		const soft = (d) => Math.sign(d) * Math.max(0, Math.abs(d) - 4);
+		tilt.tx = clamp(soft(side - rest.side) / 42, -1, 1) * 0.75;
+		tilt.ty = clamp(soft(fwd - rest.fwd) / 42, -1, 1) * 0.75;
+		tilt.phone = true;
 	};
 	addEventListener('deviceorientation', onTilt);
 	document.addEventListener('mouseleave', onLeave);
@@ -819,6 +936,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		bus.position.set(pose.x, pose.y, LANE_Z);
 		SHARED.uBus.value.copy(bus.position);
 		bus.rotation.set(0, 0, pose.pitch);
+		party.update({ dt, time, phase, energy: state.energy, light: SHARED.uLight.value > 0.5 });
 		driveBus(bus, state.dist, time, Math.abs(moved) / Math.max(dt, 1e-3) > 0.5 ? 1 : 0);
 		headlight.position.set(pose.x + 2.2, pose.y + 0.8, LANE_Z);
 		headlight.target.position.set(pose.x + 14, pose.y - 0.5, LANE_Z);
@@ -828,7 +946,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		rimLight.position.copy(MOON).multiplyScalar(30).add(rimLight.target.position);
 
 		framing(state.p, camPos, camLook);
-		const k = 1 - Math.exp(-dt * 3);
+		const k = 1 - Math.exp(-dt * (tilt.phone ? 1.6 : 3)); // the phone eases in slower, so sensor jitter never shows
 		tilt.x += (tilt.tx - tilt.x) * k;
 		tilt.y += (tilt.ty - tilt.y) * k;
 		// orbit the whole camera rig around the van, so the van holds its place and the land swings behind it
