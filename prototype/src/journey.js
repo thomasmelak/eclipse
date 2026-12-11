@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { createBus, driveBus } from './bus.js';
 import { loadCamperVan } from './camper-van.js';
 import { createParty } from './party.js';
@@ -194,7 +195,7 @@ function contourMaterial({ density = 6, index = 5, fill = 1, line = 1, rim = 0.3
 				// a tinted material (the acacias) draws its lines in its own colour and carries a little of it in the fill
 				vec3 lineCol = mix(uBone, uTint, uTintAmt);
 				col = mix(col, uTint * (.10 + lam * .16), uTintAmt);
-				col += lineCol * lines * (.16 + .84 * lam) * uLine * pulse;
+				col += lineCol * lines * (.4 + .6 * lam) * uLine * pulse; // lines read from any side, since the camera now circles the van
 				float ring = 0.;
 				col += uBone * rim;
 				col += uGold * uGlow;
@@ -445,7 +446,7 @@ function makeBuildingSet(random, list) {
 }
 
 
-// Addis landmarks, built from a few solids each so they read in silhouette
+// Addis landmarks, set back on the skyline so each reads whole in silhouette
 function makeAddisSkyline(random, lights) {
 	const parts = [], crown = [];
 	const keep = (g, list = parts) => {
@@ -456,72 +457,109 @@ function makeAddisSkyline(random, lights) {
 	const ground = (x, z, r) => {
 		let y = Infinity;
 		for (const dx of [-r, 0, r]) for (const dz of [-r, 0, r]) y = Math.min(y, heightAt(x + dx, z + dz));
-		return y - 0.3;
+		return y - 0.5;
+	};
+	// scale everything one landmark added about its base, so sizes can be tuned to the view without rebuilding
+	const mark = () => [parts.length, crown.length];
+	const shrink = ([p0, c0], x, y, z, k) => {
+		for (const g of [...parts.slice(p0), ...crown.slice(c0)]) g.translate(-x, -y, -z).scale(k, k, k).translate(x, y, z);
 	};
 	const box = (w, h, d) => new THREE.BoxGeometry(w, h, d).translate(0, h / 2, 0);
 	const cyl = (rt, rb, h, seg = 24) => new THREE.CylinderGeometry(rt, rb, h, seg).translate(0, h / 2, 0);
-	const dome = (r, squash = 1) => new THREE.SphereGeometry(r, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, squash, 1);
+	const dome = (r, squash = 1) => new THREE.SphereGeometry(r, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, squash, 1);
 
-	// Commercial Bank of Ethiopia headquarters: the tallest thing in the city, a tapering tower with a glass crown and a spire
+	// Commercial Bank of Ethiopia: Ethiopia's tallest tower (209 m). Inclined, faceted facades that open and
+	// close as you move past, a crown cut off at an angle, on a plinth that breaks into two podium blocks.
 	{
-		const x = 46, z = -60, y = ground(x, z, 7);
-		put(box(16, 5, 11), x, y, z);
-		put(cyl(3.1, 3.9, 36, 8), x, y + 5, z, { ry: Math.PI / 8 });
-		put(cyl(0.5, 3.1, 7, 8), x, y + 41, z, { ry: Math.PI / 8 });
-		put(cyl(0.12, 0.2, 6, 6), x, y + 47.5, z);
-		for (let k = 0; k < 12; k++) if (random() < 0.55) lights.push(new THREE.Vector3(x + (random() - 0.5) * 4, y + 7 + k * 2.6, z + 3.9));
+		const x = -105, z = -215, y = ground(x, z, 20);
+		const m = mark();
+		const H = 150, pts = [];
+		const plan = (w, d, rot) => [[-1, 0], [-0.55, 1], [0.55, 1], [1, 0], [0.55, -1], [-0.55, -1]].map(([u, v]) => {
+			const px = u * w, pz = v * d, c = Math.cos(rot), s = Math.sin(rot);
+			return [px * c - pz * s, px * s + pz * c];
+		});
+		for (const [px, pz] of plan(15, 10, 0)) pts.push(new THREE.Vector3(px, 0, pz));
+		// halfway up the facets turn, which is what makes the facade look folded
+		for (const [px, pz] of plan(14, 10.5, 0.22)) pts.push(new THREE.Vector3(px, H * 0.55, pz));
+		// the angled crown: high on one side, low on the other
+		for (const [px, pz] of plan(11.5, 8.5, 0.32)) pts.push(new THREE.Vector3(px, H + px * 1.6, pz));
+		put(new ConvexGeometry(pts), x, y + 22, z);
+		put(cyl(0.25, 0.6, 26, 6), x + 10.5, y + 22 + H + 17, z + 2);
+		put(box(30, 22, 26), x - 26, y, z + 6);
+		put(box(26, 22, 22), x + 24, y, z + 2);
+		put(box(70, 8, 34), x, y, z + 4);
+		for (let k = 0; k < 26; k++) if (random() < 0.5) lights.push(new THREE.Vector3(x + (random() - 0.5) * 5.4, y + (26 + k * 5.4) * 0.31, z + 3.5));
+		shrink(m, x, y, z, 0.31);
 	}
-	// Holy Trinity Cathedral: a long stone nave, a big dome on a drum, little domed turrets at the corners
+	// Holy Trinity Cathedral: a long stone nave, the big copper dome on a tall drum, small domed turrets
 	{
-		const x = -30, z = -33, y = ground(x, z, 8);
-		put(box(17, 7.5, 8.5), x, y, z);
-		put(box(6, 10, 6), x - 7.4, y, z);
-		put(cyl(2.7, 2.9, 3, 24), x + 1, y + 7.5, z);
-		put(dome(2.9, 1.15), x + 1, y + 10.5, z);
-		put(cyl(0.45, 0.55, 1.4, 12), x + 1, y + 13.7, z);
-		put(box(0.14, 1.4, 0.14), x + 1, y + 15.1, z);
-		put(box(0.8, 0.14, 0.14), x + 1, y + 15.9, z);
-		for (const [dx, dz] of [[-9.6, 2.3], [-9.6, -2.3], [-5.2, 2.3], [7.6, 3.4], [7.6, -3.4]]) {
-			put(cyl(0.55, 0.6, 2.2, 12), x + dx, y + (dx < -5 ? 10 : 7.5), z + dz);
-			put(dome(0.6, 1.4), x + dx, y + (dx < -5 ? 12.2 : 9.7), z + dz);
+		const x = -205, z = -150, y = ground(x, z, 18);
+		const m = mark();
+		const S = 1.9;
+		put(box(17 * S, 7.5 * S, 8.5 * S), x, y, z);
+		put(box(6 * S, 10 * S, 6 * S), x - 7.4 * S, y, z);
+		put(cyl(2.7 * S, 2.9 * S, 4 * S, 28), x + S, y + 7.5 * S, z);
+		put(dome(2.9 * S, 1.2), x + S, y + 11.5 * S, z);
+		put(cyl(0.45 * S, 0.55 * S, 1.6 * S, 12), x + S, y + 14.9 * S, z);
+		put(box(0.2 * S, 1.8 * S, 0.2 * S), x + S, y + 16.5 * S, z);
+		put(box(1 * S, 0.2 * S, 0.2 * S), x + S, y + 17.6 * S, z);
+		for (const [dx, dz] of [[-9.6, 2.3], [-9.6, -2.3], [-5.2, 2.3], [-5.2, -2.3], [7.6, 3.4], [7.6, -3.4]]) {
+			const top = dx < -5 ? 10 : 7.5;
+			put(cyl(0.55 * S, 0.6 * S, 2.2 * S, 12), x + dx * S, y + top * S, z + dz * S);
+			put(dome(0.6 * S, 1.4), x + dx * S, y + (top + 2.2) * S, z + dz * S);
 		}
+		shrink(m, x, y, z, 0.75);
 	}
-	// Tiglachin: the slender obelisk with a star on top
+	// Tiglachin: the tall obelisk with the star on top, over a stepped plinth
 	{
-		const x = 20, z = -27, y = ground(x, z, 4);
-		put(box(7, 1.4, 7), x, y, z);
-		put(box(4.4, 1.2, 4.4), x, y + 1.4, z);
-		put(cyl(0.55, 1.15, 22, 4), x, y + 2.6, z, { ry: Math.PI / 4 });
+		const x = -40, z = -150, y = ground(x, z, 8);
+		const m = mark();
+		put(box(16, 2.4, 16), x, y, z);
+		put(box(10, 2.4, 10), x, y + 2.4, z);
+		put(cyl(1.1, 2.4, 46, 4), x, y + 4.8, z, { ry: Math.PI / 4 });
 		const star = new THREE.Shape();
 		for (let i = 0; i < 10; i++) {
-			const a = Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 0.62 : 1.5;
+			const a = Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 1.25 : 3;
 			i ? star.lineTo(Math.cos(a) * r, Math.sin(a) * r) : star.moveTo(Math.cos(a) * r, Math.sin(a) * r);
 		}
-		const sg = new THREE.ExtrudeGeometry(star, { depth: 0.35, bevelEnabled: false }).translate(0, 0, -0.175);
-		put(sg, x, y + 26.2, z, { list: crown });
+		const sg = new THREE.ExtrudeGeometry(star, { depth: 0.7, bevelEnabled: false }).translate(0, 0, -0.35);
+		put(sg, x, y + 53.8, z, { list: crown });
+		shrink(m, x, y, z, 0.42);
 	}
-	// African Union headquarters: the tall slab and the round conference hall beside it
+	// African Union headquarters: the curved 100 m slab and the round conference hall in front of it
 	{
-		const x = 98, z = -66, y = ground(x, z, 10);
-		put(cyl(10, 10.5, 5, 40), x - 12, y, z + 4);
-		put(dome(10, 0.32), x - 12, y + 5, z + 4);
-		put(box(8, 31, 5.5), x + 4, y, z);
-		put(box(9, 1.2, 6.5), x + 4, y + 31, z);
-		for (let k = 0; k < 10; k++) if (random() < 0.5) lights.push(new THREE.Vector3(x + 4 + (random() - 0.5) * 6, y + 3 + k * 2.8, z + 2.8));
+		const x = 40, z = -235, y = ground(x, z, 26);
+		const m = mark();
+		const arc = new THREE.Shape();
+		const R = 46, r = 37, a0 = -0.42, a1 = 0.42;
+		arc.absarc(0, 0, R, a0, a1, false);
+		arc.absarc(0, 0, r, a1, a0, true);
+		const slab = new THREE.ExtrudeGeometry(arc, { depth: 96, bevelEnabled: false, curveSegments: 24 });
+		slab.rotateX(-Math.PI / 2);
+		slab.translate(-41, 0, 0);
+		slab.rotateY(Math.PI / 2);
+		put(slab, x + 18, y, z - 8);
+		put(cyl(24, 25, 12, 48), x - 26, y, z + 14);
+		put(dome(24, 0.28), x - 26, y + 12, z + 14);
+		put(cyl(5, 5, 4, 24), x - 26, y + 18, z + 14);
+		for (let k = 0; k < 16; k++) if (random() < 0.5) lights.push(new THREE.Vector3(x + (18 + (random() - 0.5) * 20) * 0.4, y + (5 + k * 5.6) * 0.4, z + 12));
+		shrink(m, x, y, z, 0.4);
 	}
-	// City Hall: a long civic block with its central tower
+	// City Hall: the long civic block on the hill with its slim central tower
 	{
-		const x = 140, z = -48, y = ground(x, z, 12);
-		put(box(30, 7, 8), x, y, z);
-		put(box(12, 9.5, 9), x, y, z);
-		put(box(4, 22, 4), x, y, z);
-		put(cyl(0.01, 3.1, 3.5, 4), x, y + 22, z, { ry: Math.PI / 4 });
+		const x = 135, z = -190, y = ground(x, z, 26);
+		const m = mark();
+		put(box(56, 12, 13), x, y, z);
+		put(box(20, 16, 15), x, y, z);
+		put(box(6.5, 44, 6.5), x, y, z);
+		put(box(8, 3, 8), x, y + 44, z);
+		put(box(0.3, 9, 0.3), x, y + 47, z);
+		shrink(m, x, y, z, 0.5);
 	}
 	// and the tower cranes: the city is always being built
-	for (const [x, z, h, a] of [[-8, -50, 27, 0.4], [72, -46, 31, -0.3], [120, -72, 25, 0.9], [-72, -62, 21, -0.6], [180, -58, 19, 0.2]]) {
-		const y = ground(x, z, 1.5);
+	for (const [x, z, h, a] of [[-78, -40, 27, 0.4], [64, -30, 31, -0.3], [92, -74, 25, 0.9], [-24, -74, 21, -0.6], [150, -60, 19, 0.2]]) {
+		const y = ground(x, z, 1.5) + 0.2;
 		put(box(0.7, h, 0.7), x, y, z);
-		const jib = new THREE.Group();
 		const pieces = [
 			new THREE.BoxGeometry(18, 0.55, 0.55).translate(7, h + 0.4, 0),
 			new THREE.BoxGeometry(6, 0.55, 0.55).translate(-3.5, h + 0.4, 0),
@@ -531,14 +569,12 @@ function makeAddisSkyline(random, lights) {
 			new THREE.BoxGeometry(0.06, 5, 0.06).translate(11, h - 2.2, 0)
 		];
 		for (const g of pieces) put(g.rotateY(a), x, y, z);
-		void jib;
 	}
-	const geo = mergeGeometries(parts);
-	return { geo, star: mergeGeometries(crown) };
+	return { geo: mergeGeometries(parts), star: mergeGeometries(crown) };
 }
 
 // ------------------------------------------------------------ stage
-export function createJourney(canvas, { labels = null, pixelRatio = Math.min(devicePixelRatio, 2), beat = null, vanUrl = null, vanFallbackUrl = null } = {}) {
+export function createJourney(canvas, { labels = null, pixelRatio = Math.min(devicePixelRatio, 2), beat = null, bands = null, vanUrl = null, vanFallbackUrl = null } = {}) {
 	const themed = [];
 	const themeMat = (material, light) => (themed.push({ material, light, dark: material.color.clone() }), material);
 	const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -667,11 +703,12 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		scene.add(new THREE.Mesh(makeBuildingSet(random, list), town));
 	}
 	// Addis: lower blocks around a handful of real landmarks
-	cluster(-110, 190, 95, { zMin: -18, zMax: -85, hMin: 3, hMax: 12, roofs: 0.2 });
+	cluster(-110, 190, 90, { zMin: -18, zMax: -75, hMin: 3, hMax: 9, roofs: 0.25 });
 	{
 		const sky = makeAddisSkyline(random, lights);
-		scene.add(new THREE.Mesh(sky.geo, town));
-		scene.add(new THREE.Mesh(sky.star, contourMaterial({ density: 8, rim: 0.8, near: 70, far: 280, glow: 0.18 })));
+		// far away, so it needs its own fog distances to stay crisp
+		scene.add(new THREE.Mesh(sky.geo, contourMaterial({ density: 1.6, index: 5, rim: 0.55, near: 220, far: 820 })));
+		scene.add(new THREE.Mesh(sky.star, contourMaterial({ density: 4, rim: 0.8, near: 220, far: 820, glow: 0.18 })));
 	}
 	cluster(228, 280, 26, { zMin: -14, zMax: -40, hMin: 2.4, hMax: 7 });
 	cluster(640, 690, 22, { zMin: -14, zMax: -28, hMin: 2.4, hMax: 6 });
@@ -717,7 +754,8 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 	}
 	// now and then something passes between the camera and the bus: a building in town, an acacia in the Rift
 	{
-		const front = [[-30, 'b'], [58, 'b'], [150, 't'], [212, 't'], [262, 'b'], [338, 't'], [420, 't'], [478, 'b'], [560, 't'], [628, 't'], [672, 'b'], [748, 't'], [820, 't']];
+		// (only trees now: the camera swings round the van, and a building this close could hide it)
+		const front = [[150, 't'], [212, 't'], [338, 't'], [420, 't'], [560, 't'], [628, 't'], [748, 't'], [820, 't']];
 		const list = [];
 		for (const [x, kind] of front) {
 			const z = 10 + random() * 3.5;
@@ -734,7 +772,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 				));
 			}
 		}
-		scene.add(new THREE.Mesh(makeBuildingSet(random, list), town));
+		if (list.length) scene.add(new THREE.Mesh(makeBuildingSet(random, list), town));
 	}
 
 	variants.forEach((g, i) => {
@@ -803,9 +841,9 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 
 	// the bus
 	// the procedural van shows straight away; the accurate model replaces it once it has loaded
-	let bus = createBus({ lower: '#121212', upper: '#ece6d9', envIntensity: 0.55, rackLuggage: false });
+	let bus = createBus({ lower: '#121212', upper: '#ece6d9', envIntensity: 0.55, rackLuggage: true });
 	scene.add(bus);
-	// at night the bus is a party: coloured light inside, a speaker stack on the roof
+	// at night the bus is a party: coloured light inside, spilling onto the road
 	const party = createParty();
 	party.attach(bus);
 	// the detailed van is about 1 MB: wait until the page has loaded and the browser is idle, then swap it in
@@ -891,13 +929,28 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 	}
 	function framing(p, out, look) {
 		const { x, y } = busPose(p);
-		// side-on, a little above, looking slightly into the scene so depth reads
+		// the camera follows the scroll around the van: low and in front of it in Addis,
+		// swinging round the side, and high behind it by Langano
+		const t = ss(p, 0, 1);
+		const portrait = state.w / state.h < 0.8;
+		// a phone sees a narrow slice, so it starts closer to side-on to keep the skyline in view
+		const yaw = (portrait ? 0.38 : 0.62) - (portrait ? 1.5 : 1.75) * t; // radians from side-on; + is toward the front of the van
+		const dist = (portrait ? 26 : 24) + 6 * t;
+		const rise = (portrait ? 6.5 : 4.5) + 9 * t * t;
+		const sideOut = Math.sin(yaw) * dist, sideZ = Math.cos(yaw) * dist;
+		const ride = { x: x + sideOut, y: y + rise, z: LANE_Z + sideZ };
+		// aim a little past the van, toward where it is going, and a little above the road
+		const ahead = 2 + 10 * t;
+		const rideLook = { x: x + ahead * 0.6, y: y + 4.6 - 1.4 * t, z: LANE_Z - ahead * 0.5 }; // aim a little above the van early on, so the skyline fits
+		// the text-free Langano stretch still opens out over the lake
 		const arrive = ss(p, 0.93, 1) * 0.5;
 		const e = ss(state.end, 0, 1);
-		const end = Math.max(arrive, e);
+		const end = Math.max(arrive * 0.4, e);
 		const sway = Math.sin(state.time * 0.15) * 2 * e;
-		out.set(x - 1 - end * 6 + sway, y + 4.2 + end * 9, 30 + end * 14);
-		look.set(x + 3 + end * 34, y + 3.6 + end * 6, -12 - end * 60);
+		const endPos = { x: x - 7 + sway, y: y + 13.2, z: 44 };
+		const endLook = { x: x + 37, y: y + 9.6, z: -72 };
+		out.set(ride.x + (endPos.x - ride.x) * end, ride.y + (endPos.y - ride.y) * end, ride.z + (endPos.z - ride.z) * end);
+		look.set(rideLook.x + (endLook.x - rideLook.x) * end, rideLook.y + (endLook.y - rideLook.y) * end, rideLook.z + (endLook.z - rideLook.z) * end);
 	}
 
 	function resize() {
@@ -913,7 +966,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 
 	function frame(now, snap = false) {
 		resize();
-		const dt = Math.min(0.05, (now - state.last) / 1000);
+		const dt = clamp((now - state.last) / 1000, 0, 0.05) || 0; // rAF and performance.now clocks can disagree; a negative step would blow up the easing
 		state.last = now;
 		const prev = state.p;
 		state.p = snap ? state.target : state.p + (state.target - state.p) * (1 - Math.exp(-dt * 4));
@@ -933,10 +986,10 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		SHARED.uMoonR.value = 0.04 + 0.035 * ss(state.p, 0.2, 1) + 0.02 * ss(state.end, 0, 1);
 
 		const pose = busPose(state.p);
-		bus.position.set(pose.x, pose.y, LANE_Z);
+		bus.position.set(pose.x, pose.y + 0.07, LANE_Z); // sit the tyres on the road surface (which rides 2 cm above the ground line)
 		SHARED.uBus.value.copy(bus.position);
 		bus.rotation.set(0, 0, pose.pitch);
-		party.update({ dt, time, phase, energy: state.energy, light: SHARED.uLight.value > 0.5 });
+		party.update({ dt, time, music: bands?.() ?? null, energy: state.energy, light: SHARED.uLight.value > 0.5 });
 		driveBus(bus, state.dist, time, Math.abs(moved) / Math.max(dt, 1e-3) > 0.5 ? 1 : 0);
 		headlight.position.set(pose.x + 2.2, pose.y + 0.8, LANE_Z);
 		headlight.target.position.set(pose.x + 14, pose.y - 0.5, LANE_Z);
@@ -951,7 +1004,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		tilt.y += (tilt.ty - tilt.y) * k;
 		// orbit the whole camera rig around the van, so the van holds its place and the land swings behind it
 		pivot.set(pose.x, pose.y + 1.2, LANE_Z);
-		orbit.setFromEuler(tiltE.set(-tilt.y * 0.22, -tilt.x * 0.9, 0, 'YXZ'));
+		orbit.setFromEuler(tiltE.set(-tilt.y * 0.16, -tilt.x * 0.5, 0, 'YXZ')); // smaller now that the scroll drives the main swing
 		camPos.sub(pivot).applyQuaternion(orbit).add(pivot);
 		camLook.sub(pivot).applyQuaternion(orbit).add(pivot);
 		cam.position.copy(camPos);

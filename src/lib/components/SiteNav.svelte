@@ -118,7 +118,7 @@
 		{/each}
 		<div class="menu-foot">
 			<p>{@render moonSvg(7)} Moon tonight: {moon.lit}% {moon.name.toLowerCase()}</p>
-			<button class="btn small ghost" onclick={() => world.toggleTheme()}>{world.theme === 'light' ? 'Dark' : 'Light'}</button>
+			<button class="btn small ghost" onclick={() => world.toggleTheme()}>{world.theme === 'light' ? 'Night' : 'Day'}</button>
 			<button class="btn small ghost" onclick={() => setOpen(false)}>Close</button>
 		</div>
 	</div>
