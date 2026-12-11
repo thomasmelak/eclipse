@@ -411,8 +411,8 @@ body[data-view='home'] .labels { opacity: clamp(0, calc((var(--p, 0) - .012) * 4
 @media (prefers-reduced-motion: reduce) { .marquee ul { animation: none; flex-wrap: wrap; width: auto; } }
 .end-space { height: 120svh; }
 /* the drive is not to scale: every leg of the road gets the same short scroll, shorter still on phones */
-.journey { --drive: 330svh; height: calc(var(--drive) + 100svh + 120svh); }
-@media (max-width: 760px) { .journey { --drive: 230svh; height: calc(var(--drive) + 100svh + 90svh); } .end-space { height: 90svh; } }
+.journey { --drive: 480svh; height: calc(var(--drive) + 100svh + 120svh); }
+@media (max-width: 760px) { .journey { --drive: 400svh; height: calc(var(--drive) + 100svh + 90svh); } .end-space { height: 90svh; } }
 
 .next-cue { position: fixed; left: 50%; bottom: 28px; z-index: 5; translate: -50% 0; display: grid; justify-items: center; gap: 8px; padding: 12px 20px 10px; border: 1px solid rgba(var(--bone-rgb), .3); border-radius: 999px; background: rgba(var(--ink-rgb), .55); backdrop-filter: blur(10px); color: var(--bone); font: 400 13px var(--display); letter-spacing: .08em; cursor: pointer; opacity: 0; pointer-events: none; transition: opacity .5s; }
 .next-cue span { width: 1px; height: 18px; background: linear-gradient(var(--bone), transparent); animation: drip 1.6s ease-in-out infinite; }

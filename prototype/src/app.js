@@ -11,13 +11,14 @@ const worldCanvas = document.querySelector('.world');
 const labelLayer = document.querySelector('.labels');
 let world = null;
 try {
-	world = createJourney(worldCanvas, { labels: labelLayer, vanUrl, vanFallbackUrl: VAN_FALLBACK, beat: () => (soundOn ? techno?.beatPhase() : null) });
+	world = createJourney(worldCanvas, { labels: labelLayer, vanUrl, vanFallbackUrl: VAN_FALLBACK, beat: () => (soundOn ? techno?.beatPhase() : null), bands: () => (soundOn ? techno?.bands() : null) });
 	world.setTheme(localStorage.getItem('eclipse-theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
 	S.STOPS.forEach((s) => {
 		const x = s.at * ROAD_LENGTH + (s.id === 'addis' ? 6 : 0);
 		world.label(`<b>${s.id === 'addis' ? 'Atmosphere' : s.name}</b>${s.tag ? `<span>${s.tag}</span>` : s.id === 'addis' ? '<span>Pickup, Bole</span>' : ''}`, x, roadY(x) + 7.5, -7);
 	});
 } catch (err) {
+	console.warn('3D did not start', err);
 	document.body.classList.add('no-webgl');
 }
 let journeyEl = null;
@@ -35,7 +36,7 @@ function setTheme(t) {
 			canvas.classList.remove('swap');
 		}, 260);
 	} else world?.setTheme(t);
-	document.querySelectorAll('[data-action="theme"]').forEach((b) => (b.textContent = t === 'light' ? 'Dark' : 'Light'));
+	document.querySelectorAll('[data-action="theme"]').forEach((b) => (b.textContent = t === 'light' ? 'Night' : 'Day'));
 }
 document.documentElement.dataset.theme = localStorage.getItem(THEME_KEY) || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
 const SOUND_KEY = 'eclipse-sound';
@@ -195,7 +196,7 @@ function nav(active) {
 				.join('')}</ul></section>`).join('')}
 			<div class="menu-foot">
 				<p>${moonSvg(m.f, 7)} Moon tonight: ${m.lit}% ${m.name.toLowerCase()}</p>
-				<button class="btn small ghost" data-action="theme">${light ? 'Dark' : 'Light'}</button>
+				<button class="btn small ghost" data-action="theme">${light ? 'Night' : 'Day'}</button>
 				<button class="btn small ghost" data-action="menu">Close</button>
 			</div>
 		</div>

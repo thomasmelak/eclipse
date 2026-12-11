@@ -11,6 +11,13 @@ export function createTechno() {
 	comp.threshold.value = -14;
 	comp.ratio.value = 4;
 	master.connect(comp).connect(ctx.destination);
+	// listen to the mix so the visuals can follow what is actually playing
+	const analyser = ctx.createAnalyser();
+	analyser.fftSize = 256;
+	analyser.smoothingTimeConstant = 0.35;
+	comp.connect(analyser);
+	const spectrum = new Uint8Array(analyser.frequencyBinCount);
+	const band = (a, b) => { let s = 0; for (let i = a; i < b; i++) s += spectrum[i]; return s / ((b - a) * 255); };
 
 	const noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
 	const nd = noise.getChannelData(0);
@@ -158,6 +165,13 @@ export function createTechno() {
 			const t = ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) - origin;
 			const b = t / (60 / BPM);
 			return ((b % 1) + 1) % 1;
+		},
+		/** Loudness right now in three bands (kick and bass, chords and claps, hats), 0..1, plus the beat count. */
+		bands() {
+			if (!timer) return null;
+			analyser.getByteFrequencyData(spectrum);
+			const t = ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) - origin;
+			return { low: band(0, 2), mid: band(3, 24), high: band(30, 100), beat: Math.floor(t / (60 / BPM)) };
 		},
 		get level() {
 			return level;

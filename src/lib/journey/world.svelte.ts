@@ -23,6 +23,7 @@ interface Techno {
 	stop(): void;
 	setLevel(v: number): void;
 	beatPhase(): number | null;
+	bands(): { low: number; mid: number; high: number; beat: number } | null;
 }
 
 const THEME_KEY = 'eclipse-theme';
@@ -41,7 +42,7 @@ class World {
 		this.theme = (localStorage.getItem(THEME_KEY) as 'dark' | 'light') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
 		document.documentElement.dataset.theme = this.theme;
 		try {
-			this.journey = createJourney(canvas, { labels, vanUrl: '/camper-van.glb', beat: () => (this.soundOn ? this.techno?.beatPhase() : null) });
+			this.journey = createJourney(canvas, { labels, vanUrl: '/camper-van.glb', beat: () => (this.soundOn ? this.techno?.beatPhase() : null), bands: () => (this.soundOn ? this.techno?.bands() : null) });
 			for (const s of stops) {
 				const x = s.at * ROAD_LENGTH + (s.id === 'addis' ? 6 : 0);
 				const name = s.id === 'addis' ? 'Atmosphere' : s.name;
