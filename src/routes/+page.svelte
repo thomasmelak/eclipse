@@ -15,7 +15,7 @@
 		addis: ['8:00 AM, Atmosphere', 'Everyone meets at Atmosphere in Bole and leaves together on one bus.', { href: '/shuttle', label: 'Save my seat' }],
 		mojo: ['Down into the Rift', 'The city thins out and the road drops toward the Rift. Flat land, acacias, windows down.', null],
 		ziway: ['Lunch in Ziway', 'We stop by the lake for about an hour. Eat, stretch, find the bathroom.', { href: '/bus', label: "Where's the bus now?", ghost: true }],
-		langano: ['Langano', 'The camp sits on a low bluff above the lake. Tents under the acacias, rooms by the shore, and a little cliff nearby for side quests.', { href: '/bookings', label: 'Manage my booking' }]
+		langano: ['Langano', 'The camp sits right on the lake. Tents under the acacias, rooms by the shore, and the rave down by the water. There is a cliff a short walk away for side quests.', { href: '/bookings', label: 'Manage my booking' }]
 	};
 
 	let journey: HTMLElement;
