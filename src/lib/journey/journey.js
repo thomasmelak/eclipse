@@ -74,7 +74,7 @@ export function roadY(x) {
 }
 const LAKES = [
 	{ id: 'ziway', cx: 712, cz: -78, rx: 92, rz: 48, level: () => profile(712) - 0.9, edge: 0.18 },
-	{ id: 'langano', cx: 985, cz: -64, rx: 150, rz: 52, level: () => profile(760) - 0.6, edge: 0.05 }
+	{ id: 'langano', cx: 1060, cz: -168, rx: 330, rz: 156, level: () => profile(760) - 0.6, edge: 0.05 }
 ];
 function ellipse(l, x, z, grow = 1) {
 	const dx = (x - l.cx) / (l.rx * grow), dz = (z - l.cz) / (l.rz * grow);
@@ -96,7 +96,9 @@ export function heightAt(x, z) {
 		const mount = 0.3 + 0.7 * ss(x, 40, 520); // the land opens up gradually toward the Rift
 		const ridged = 1 - Math.abs(2 * fbm(x * 0.011 + 3, z * 0.016, 5) - 1);
 		const amp = (2.4 + 13 * ss(-z, 14, 90)) * mount * (1 - 0.8 * near);
-		const escarp = ss(-z, 95, 150) * (16 + 10 * fbm(x * 0.006, 1.3, 3)) * (0.35 + 0.65 * ss(x, 60, 420));
+		const escarp = ss(-z, 95, 150) * (16 + 10 * fbm(x * 0.006, 1.3, 3)) * (0.35 + 0.65 * ss(x, 60, 420)) * (1 - near) // no walls of hill running down into the lakes
+			// and the mountains on the far side of Langano, beyond the open water
+			+ ss(-z, 325, 380) * (14 + 12 * fbm(x * 0.01, 4.1, 3)) * ss(x, 700, 900);
 		h = r - 0.08 + t * (ridged * ridged * amp + escarp) + (1 - t) * (vnoise(x * 0.2, z * 0.3) - 0.5) * 0.25 * ss(-z, 4.5, 6);
 	} else {
 		const t = ss(z, 5.5, 22);
@@ -195,7 +197,7 @@ function contourMaterial({ density = 6, index = 5, fill = 1, line = 1, rim = 0.3
 				float pulse = mix(1., .45 + 1.15 * uKick, uEnergy);
 				// a tinted material (the acacias) draws its lines in its own colour and carries a little of it in the fill
 				vec3 lineCol = mix(uBone, uTint, uTintAmt);
-				col = mix(col, uTint * (.10 + lam * .16), uTintAmt);
+				col = mix(col, uTint * (.10 + lam * .16), uTintAmt * .5);
 				col += lineCol * lines * (.4 + .6 * lam) * uLine * pulse; // lines read from any side, since the camera now circles the van
 				float ring = 0.;
 				col += uBone * rim;
@@ -208,7 +210,7 @@ function contourMaterial({ density = 6, index = 5, fill = 1, line = 1, rim = 0.3
 					// paper shaded by the key light, ink lines, a pencil edge on silhouettes
 					float fog = smoothstep(uNear, uFar, d);
 					vec3 paper = uPaper * (.88 + lam * .16) * mix(1., .95, uFill * (1. - lam));
-					paper = mix(paper, mix(paper, uTintL, .3 + lam * .06), uTintAmt);
+					paper = mix(paper, mix(paper, uTintL, .12 + lam * .04), uTintAmt);
 					vec3 ink = mix(uInkL, uTintL, uTintAmt);
 					vec3 lc = mix(paper, ink, clamp(lines * (.62 + .38 * lam) * uLine * (1.05 - fog * .75) * pulse, 0., .95));
 					lc = mix(lc, uInkL, clamp(pow(1. - abs(dot(N, V)), 3.) * uRim * .9, 0., .6));
@@ -238,7 +240,7 @@ function skyMaterial() {
 				float d = acos(clamp(dot(dir, uMoon), -1., 1.));
 				float e = dir.y;
 				float R = uMoonR;
-				vec3 col = mix(uFog * 1.15, vec3(.018), smoothstep(-.02, .45, e));
+				vec3 col = mix(uFog * 1.15, vec3(.014, .02, .038), smoothstep(-.02, .45, e)); // a night sky with a hint of blue
 				// faint rings around the moon, the contour idea carried into the sky
 				float f = d * 120. - uTime * (.4 + 1.6 * uEnergy);
 				float w = fwidth(f);
@@ -289,19 +291,20 @@ function waterMaterial() {
 				vec3 r = reflect(-V, n);
 				float glint = smoothstep(.985, 1., dot(r, uMoon));
 				float dist = length(vW - cameraPosition);
-				vec3 col = vec3(.012);
-				col += uBone * rip * .16 * smoothstep(320., 30., dist);
+				// Langano's water is famously brown: keep a hint of that warm silt, not fog grey
+				vec3 col = vec3(.07, .044, .024);
+				col += mix(uBone, vec3(.88, .64, .42), .5) * rip * .2 * smoothstep(420., 30., dist);
 				float beat = uKick * uEnergy;
 				col += uGold * glint * (.16 + rip * .7 + beat * .5);
 				col += uBone * rip * beat * .08;
 				col *= uReveal;
-				col = mix(col, uFog, smoothstep(140., 380., dist) * .8);
+				col = mix(col, vec3(.15, .14, .135), smoothstep(160., 720., dist) * .85); // the warm tint fades to grey toward the horizon
 				if (uLight > .5) {
-					vec3 wc = uPaper * vec3(.78, .79, .8);
+					vec3 wc = uPaper * vec3(.80, .71, .60);
 					wc = mix(wc, uInkL, rip * .55 * smoothstep(320., 30., dist));
 					wc = mix(wc, uOchre, clamp(glint * (.4 + rip * .6 + beat * .5), 0., .85));
 					wc = mix(uPaper, wc, uReveal);
-					col = mix(wc, uPaper * .97, smoothstep(140., 380., dist) * .8);
+					col = mix(wc, uPaper * vec3(.84, .83, .81), smoothstep(160., 720., dist) * .8);
 				}
 				gl_FragColor = vec4(col, 1.);
 			}`
@@ -614,6 +617,19 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		geo.deleteAttribute('uv');
 		scene.add(new THREE.Mesh(geo, land));
 	}
+	// past Langano: a coarse sheet of far land, mostly lake, with the mountains on the far shore
+	for (const [xa, xb, za, zb] of [[600, 1700, -470, -179], [L + 259, 1700, -180, 26]]) {
+		const geo = new THREE.PlaneGeometry(xb - xa, zb - za, Math.round((xb - xa) / 3), Math.round((zb - za) / 3));
+		geo.rotateX(-Math.PI / 2);
+		const pos = geo.attributes.position;
+		for (let i = 0; i < pos.count; i++) {
+			const x = pos.getX(i) + (xa + xb) / 2, z = pos.getZ(i) + (za + zb) / 2;
+			pos.setXYZ(i, x, heightAt(x, z), z);
+		}
+		geo.computeVertexNormals();
+		geo.deleteAttribute('uv');
+		scene.add(new THREE.Mesh(geo, land));
+	}
 
 	// lakes
 	const water = waterMaterial();
@@ -725,8 +741,8 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 	}
 
 	// acacias: a handful of shapes, many instances
-	// the one bit of colour in the landscape: acacia green, bright lines by night, deep olive ink by day
-	const treeMat = contourMaterial({ density: 7, rim: 0.55, near: 50, far: 260, tint: '#9fd068', tintL: '#3d7a1c' });
+	// the one bit of colour in the landscape: just a hint of sage on the acacias, by night and by day
+	const treeMat = contourMaterial({ density: 7, rim: 0.55, near: 50, far: 260, tint: '#b9c4a2', tintL: '#56604a' });
 	const variants = Array.from({ length: 7 }, () => acaciaGeometry(random));
 	const placements = variants.map(() => []);
 	const tryTree = (x, z, s) => {

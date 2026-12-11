@@ -28,6 +28,7 @@ export function createParty() {
 	const glow = new THREE.Mesh(new THREE.PlaneGeometry(11, 7), glowMaterial());
 	glow.rotation.x = -Math.PI / 2;
 	glow.renderOrder = 4;
+	glow.visible = false; // Sir: no light under the van, the windows carry the party
 	root.add(glow);
 
 	let glass = [];

@@ -298,7 +298,7 @@ const views = {
 			addis: ['8:00 AM, Atmosphere', `Everyone meets at ${esc(S.PICKUP.name)} in Bole and leaves together on one bus. ${S.seatsLeft()} of ${t.seats} seats left.`, '<a class="btn" href="#/shuttle">Save my seat</a>'],
 			mojo: ['Down into the Rift', 'The city thins out and the road drops toward the Rift. Flat land, acacias, windows down.', ''],
 			ziway: ['Lunch in Ziway', `We stop by the lake for about ${S.LUNCH.minutes} minutes. Eat, stretch, find the bathroom.`, `<a class="btn ghost" href="#/bus">Where's the bus now?</a>`],
-			langano: ['Langano', 'The camp sits on a low bluff above the lake. Tents under the acacias, rooms by the shore, and a little cliff nearby for side quests.', '<a class="btn" href="#/bookings">Manage my booking</a>']
+			langano: ['Langano', 'The camp sits right on the lake. Tents under the acacias, rooms by the shore, and the rave down by the water. There is a cliff a short walk away for side quests.', '<a class="btn" href="#/bookings">Manage my booking</a>']
 		};
 		return {
 			key: 'home',
