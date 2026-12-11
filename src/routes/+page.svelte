@@ -1,174 +1,128 @@
 <script lang="ts">
-	import Journey from '#lib/3d/Journey.svelte';
+	import { onMount } from 'svelte';
+	import { world } from '#lib/journey/world.svelte.ts';
 	import { currentEdition, routeStops } from '#lib/config/edition.ts';
+	import { CHAPTERS, PARTNERS } from '#lib/content.ts';
+	import { formatDay } from '#lib/dates.ts';
+	import AlertForm from '#lib/components/AlertForm.svelte';
+	import MiniMap from '#lib/components/MiniMap.svelte';
+	import type { PageProps } from './$types';
 
-	let scrollY = $state(0);
-	let innerHeight = $state(1);
-	let docHeight = $state(1);
+	let { data, form }: PageProps = $props();
 
-	const fraction = $derived(
-		Math.min(1, Math.max(0, scrollY / Math.max(1, docHeight - innerHeight)))
-	);
+	const birr = (n: number) => `${new Intl.NumberFormat('en-US').format(n)} ETB`;
+	const copy: Record<string, [string, string, { href: string; label: string; ghost?: boolean } | null]> = {
+		addis: ['8:00 AM, Atmosphere', 'Everyone meets at Atmosphere in Bole and leaves together on one bus.', { href: '/shuttle', label: 'Save my seat' }],
+		mojo: ['Down into the Rift', 'The city thins out and the road drops toward the Rift. Flat land, acacias, windows down.', null],
+		ziway: ['Lunch in Ziway', 'We stop by the lake for about an hour. Eat, stretch, find the bathroom.', { href: '/bus', label: "Where's the bus now?", ghost: true }],
+		langano: ['Langano', 'The camp sits on a low bluff above the lake. Tents under the acacias, rooms by the shore, and a little cliff nearby for side quests.', { href: '/bookings', label: 'Manage my booking' }]
+	};
 
-	// Each section maps to a stop; interpolate between their positions on the road.
-	const progress = $derived.by(() => {
-		const f = fraction * (routeStops.length - 1);
-		const i = Math.min(routeStops.length - 2, Math.floor(f));
-		const local = f - i;
-		return routeStops[i].at + (routeStops[i + 1].at - routeStops[i].at) * local;
-	});
+	let journey: HTMLElement;
+	let after: HTMLElement;
+	let atEnd = $state(false);
+	let progress = $state(0);
+	let endP = $state(0);
+	let timer: ReturnType<typeof setTimeout>;
 
-	const active = $derived(Math.round(fraction * (routeStops.length - 1)));
-
-	function measure(node: HTMLElement) {
-		const ro = new ResizeObserver(() => (docHeight = node.scrollHeight));
-		ro.observe(node);
-		return { destroy: () => ro.disconnect() };
+	function advance() {
+		if (!atEnd) return;
+		const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+		scrollTo({ top: after.getBoundingClientRect().top + scrollY - innerHeight * 0.15, behavior: reduce ? 'auto' : 'smooth' });
 	}
+
+	function onScroll() {
+		const max = journey.offsetHeight - innerHeight;
+		const tail = (journey.querySelector('.end-space') as HTMLElement).offsetHeight;
+		const drive = Math.max(1, max - tail);
+		const p = Math.min(1, Math.max(0, scrollY / drive));
+		const e = Math.min(1, Math.max(0, (scrollY - drive) / Math.max(1, tail)));
+		world.focus(p, e);
+		progress = p;
+		endP = e;
+		document.body.style.setProperty('--p', p.toFixed(4));
+		// the text-free Langano view is a pause, not the end: cue the next section and move on
+		atEnd = e > 0.12 && e < 0.995;
+		document.body.classList.toggle('at-end', atEnd);
+		clearTimeout(timer);
+		if (atEnd) timer = setTimeout(advance, 3800);
+	}
+
+	onMount(() => {
+		onScroll();
+		return () => {
+			clearTimeout(timer);
+			document.body.classList.remove('at-end');
+		};
+	});
 </script>
 
-<svelte:window bind:scrollY bind:innerHeight />
+<svelte:window onscroll={onScroll} onresize={onScroll} />
 
-<Journey {progress} />
-
-<main use:measure>
+<section class="journey" style:height="{routeStops.length * 120 + 220}svh" bind:this={journey}>
+	<header class="hero-copy">
+		<h1 class="mega">Eclipse</h1>
+		<p class="coords">{currentEdition.location}<br />{formatDay(currentEdition.startDate)} to {formatDay(currentEdition.endDate)}</p>
+		<p class="hero-line">Techno and Afro tech on the edge of the Rift. Scroll to take the bus down.</p>
+	</header>
 	{#each routeStops as stop, i (stop.id)}
-		<section class:active={active === i} class:first={i === 0}>
-			{#if i === 0}
-				<h1 class="title">Eclipse</h1>
-				<p class="sub">
-					{currentEdition.name}, {currentEdition.location}. Hop in, we're driving down from Addis.
-				</p>
-				<p class="hint">Scroll to drive <span aria-hidden="true">↓</span></p>
-			{:else}
-				<div class="postcard">
-					<p class="stop-no">Stop {i} of {routeStops.length - 1}</p>
-					<h2>{stop.name}</h2>
-					<p class="line">{stop.line}</p>
-					<p>{stop.blurb}</p>
-					{#if i === routeStops.length - 1}
-						<div class="ctas">
-							<span class="btn">Tickets on Afromile</span>
-							<a class="btn ghost" href="/bookings">Manage my room or tent</a>
-						</div>
-					{/if}
-				</div>
-			{/if}
-		</section>
+		{@const c = copy[stop.id]}
+		<article class="chap" style:top="calc({stop.at} * (100% - 220svh) + {i === 0 ? 95 : 30}svh)">
+			<p class="chap-at">{stop.name}</p>
+			<h2>{c[0]}</h2>
+			<p>{c[1]}</p>
+			{#if c[2]}<a class="btn" class:ghost={c[2].ghost} href={c[2].href}>{c[2].label}</a>{/if}
+		</article>
 	{/each}
-</main>
+	<div class="end-space" aria-hidden="true"></div>
+	<MiniMap {progress} end={endP} />
+	<button class="next-cue" onclick={advance}>Beds by the lake<span aria-hidden="true"></span></button>
+</section>
 
-<div class="progress" aria-hidden="true">
-	<div class="bar" style:width="{fraction * 100}%"></div>
-	<span class="van" style:left="{fraction * 100}%">🚐</span>
-</div>
+<section class="after" bind:this={after}>
+	<h2 class="title">Beds by the lake</h2>
+	<ul class="stays">
+		{#each data.stays as o (o.id)}
+			<li><b>{o.name}</b><span>{o.tagline}</span><em>{birr(o.price)} a night, sleeps {o.capacity}</em></li>
+		{/each}
+	</ul>
+	<div class="row">
+		<a class="btn" href="/bookings">Manage my booking</a>
+		<a class="btn ghost" href="/tickets">Get a pass</a>
+		<a class="btn ghost" href="/shuttle">Save a bus seat</a>
+	</div>
+</section>
 
-<style>
-	main {
-		position: relative;
-		z-index: 1;
-	}
-	section {
-		min-height: 100vh;
-		display: grid;
-		align-content: end;
-		justify-items: start;
-		padding: 7rem 1.5rem 18vh;
-		max-width: 1100px;
-		margin: 0 auto;
-	}
-	section.first {
-		align-content: center;
-		justify-items: center;
-		text-align: center;
-	}
-	.title {
-		font-size: clamp(5rem, 18vw, 13rem);
-		color: var(--corona);
-		transform: rotate(-6deg);
-		text-shadow:
-			4px 4px 0 var(--van),
-			8px 8px 0 var(--dusk),
-			0 0 80px rgba(255, 182, 39, 0.55);
-		margin: 0 0 0.2em;
-	}
-	.sub {
-		font-size: clamp(1.1rem, 2.6vw, 1.5rem);
-		max-width: 30ch;
-		margin: 0;
-		text-shadow: 0 2px 12px rgba(27, 16, 51, 0.9);
-	}
-	.hint {
-		margin-top: 3rem;
-		font-weight: 600;
-		color: var(--lake);
-	}
-	.postcard {
-		max-width: 26rem;
-		background: var(--paper);
-		color: var(--ink);
-		border-radius: 6px;
-		padding: 1.4rem 1.6rem 1.6rem;
-		box-shadow: 0 18px 40px rgba(10, 4, 20, 0.45);
-		/* postage-stamp edge */
-		border-top: 10px dotted var(--van);
-		transform: translateY(30px) rotate(-3deg);
-		opacity: 0;
-		transition:
-			transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1),
-			opacity 0.3s ease;
-	}
-	section:nth-child(odd) .postcard {
-		justify-self: end;
-		transform: translateY(30px) rotate(3deg);
-	}
-	section.active .postcard {
-		opacity: 1;
-		transform: rotate(-1.5deg);
-	}
-	section.active:nth-child(odd) .postcard {
-		transform: rotate(1.5deg);
-	}
-	.stop-no {
-		margin: 0;
-		font-weight: 600;
-		color: var(--van);
-	}
-	.postcard h2 {
-		font-size: clamp(2rem, 5vw, 2.8rem);
-		color: var(--dusk);
-		margin: 0.15em 0 0.25em;
-	}
-	.line {
-		font-weight: 800;
-		font-size: 1.15rem;
-		margin: 0 0 0.4em;
-	}
-	.ctas {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.8rem;
-		margin-top: 1rem;
-	}
-	.progress {
-		position: fixed;
-		left: 1.5rem;
-		right: 1.5rem;
-		bottom: 1.2rem;
-		height: 8px;
-		z-index: 10;
-		border-radius: 999px;
-		background: rgba(255, 243, 214, 0.2);
-	}
-	.bar {
-		height: 100%;
-		border-radius: 999px;
-		background: linear-gradient(90deg, var(--van), var(--corona));
-	}
-	.van {
-		position: absolute;
-		top: -1.4rem;
-		font-size: 1.6rem;
-		transform: translateX(-50%) scaleX(-1);
-	}
-</style>
+<section class="band-section record-teaser">
+	<div class="split">
+		<h2 class="title">Chapter XVII</h2>
+		<p>Sixteen editions came before this one. Only XV at Lake Babugaya and XVI here at Langano left anything behind. The rest are held open, not dropped.</p>
+	</div>
+	<ol class="mini-ledger">
+		{#each CHAPTERS.slice(-3) as c (c.n)}
+			<li class:now={c.current}><b>{c.n}</b><span>{c.place}</span><em>{c.dates}</em></li>
+		{/each}
+	</ol>
+	<div class="row"><a class="btn ghost" href="/record">Open the record</a><a class="btn ghost" href="/field-manual">Read the field manual</a></div>
+</section>
+
+<section class="band-section">
+	<div class="split">
+		<h2 class="title">Who carries it</h2>
+		<p>A lake has no power and no water. All of it arrives on a truck. <span class="muted">Names are placeholders.</span></p>
+	</div>
+	<div class="marquee" aria-label="Partners">
+		<ul>
+			{#each [...PARTNERS, ...PARTNERS] as [n, k, since], i (i)}
+				<li aria-hidden={i >= PARTNERS.length ? 'true' : undefined}>
+					<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" /><circle cx="20" cy="20" r="11" /><circle cx={14 + (i % 4) * 4} cy="20" r="6" class="f" /></svg>
+					<b>{n}</b><span>{k}, since {since}</span>
+				</li>
+			{/each}
+		</ul>
+	</div>
+</section>
+
+<section class="band-section">
+	<AlertForm title="Hear about XVIII first" line="Editions are announced about three weeks out. Leave an address and you get one message, the hour the next date is fixed." {form} />
+</section>

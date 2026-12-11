@@ -28,6 +28,14 @@ export async function lookupBooking(ref: string, email: string) {
 	return found.attendee.email.toLowerCase() === email.trim().toLowerCase() ? found : null;
 }
 
+/** Every booking held by the attendee with this email. On the live site this would email a sign-in link instead of opening straight away. */
+export async function lookupByEmail(email: string) {
+	const data = await read();
+	const e = email.trim().toLowerCase();
+	const ids = new Set(data.attendees.filter((a) => a.email.toLowerCase() === e).map((a) => a.id));
+	return data.accommodationBookings.filter((b) => ids.has(b.attendeeId)).map((b) => b.ref);
+}
+
 /** Free units per option per festival night, ignoring the booking being changed. */
 export function freeUnits(data: Data, excludeRef?: string) {
 	const nights = festivalNights();
