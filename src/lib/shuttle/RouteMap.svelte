@@ -18,8 +18,8 @@
 		highlight = ''
 	}: { buses?: MapBus[]; pickupPoints?: PickupPoint[]; lunchStopId?: string; highlight?: string } = $props();
 
-	const LAT0 = 9.12, LAT1 = 7.42, LNG0 = 38.3, LNG1 = 39.35;
-	const W = 420, H = 760;
+	const LAT0 = 9.08, LAT1 = 7.48, LNG0 = 38.35, LNG1 = 39.3;
+	const W = 560, H = 900;
 	const x = (lng: number) => ((lng - LNG0) / (LNG1 - LNG0)) * W;
 	const y = (lat: number) => ((LAT0 - lat) / (LAT0 - LAT1)) * H;
 	const path = (pts: [number, number][], close = false) =>
@@ -50,6 +50,7 @@
 			</g>
 		{/each}
 		{#each stops as s (s.id)}
+			{#if s.id !== 'addis' || !pickupPoints.length}
 			{@const lunch = s.id === lunchStopId}
 			{@const end = s.id === 'langano'}
 			{@const side = SIDE[s.id] ?? 'right'}
@@ -60,9 +61,10 @@
 					y={side === 'below' ? 34 : 6}
 					text-anchor={side === 'left' ? 'end' : side === 'right' ? 'start' : 'middle'}
 				>
-					{lunch ? `🍲 ${s.name}` : end ? `🏕️ ${s.name}` : s.name}
+					{lunch ? `${s.name}, lunch` : s.name}
 				</text>
 			</g>
+			{/if}
 		{/each}
 		{#each pickupPoints as p (p.id)}
 			<g transform="translate({x(p.lng)},{y(p.lat)})" class="pickup">
@@ -75,9 +77,8 @@
 		{#each buses as b (b.id)}
 			{@const [la, ln] = positionAt(b.progress)}
 			<g class="bus" class:dim={highlight && highlight !== b.id} style:transform="translate({x(ln)}px, {y(la)}px)">
-				<circle r="20" class="halo" />
-				<text y="8" text-anchor="middle" class="van">🚌</text>
-				<text y="-24" text-anchor="middle" class="bus-name">{b.busName}</text>
+				<circle r="9" class="halo" />
+				<text y="-16" text-anchor="middle" class="bus-name">{b.busName}</text>
 			</g>
 		{/each}
 	</svg>
@@ -92,78 +93,73 @@
 		display: block;
 		width: 100%;
 		height: auto;
-		background:
-			radial-gradient(circle at 30% 10%, rgba(255, 182, 39, 0.18), transparent 40%),
-			#f3dfb4;
-		border: 3px solid var(--ink);
+		background: rgba(var(--bone-rgb), 0.04);
+		border: 1px solid rgba(var(--bone-rgb), 0.14);
 		border-radius: 22px;
-		box-shadow: 0 10px 0 var(--ink);
 	}
 	.lake {
-		fill: var(--lake);
-		stroke: var(--ink);
-		stroke-width: 2.5;
+		fill: rgba(var(--bone-rgb), 0.06);
+		stroke: rgba(var(--bone-rgb), 0.4);
+		stroke-width: 1.2;
 	}
 	.lake-name {
-		font: italic 600 13px var(--font-body);
-		fill: #0d4f49;
+		font: italic 400 12px var(--body);
+		fill: var(--mute);
 	}
 	.road-edge {
 		fill: none;
-		stroke: var(--ink);
-		stroke-width: 11;
+		stroke: rgba(var(--bone-rgb), 0.18);
+		stroke-width: 8;
 		stroke-linecap: round;
 		stroke-linejoin: round;
 	}
 	.road {
 		fill: none;
-		stroke: var(--corona);
-		stroke-width: 3;
-		stroke-dasharray: 9 7;
+		stroke: rgba(var(--bone-rgb), 0.55);
+		stroke-width: 1.6;
+		stroke-dasharray: 5 6;
 		stroke-linecap: round;
 	}
 	.town circle {
-		fill: var(--paper);
-		stroke: var(--ink);
-		stroke-width: 2;
+		fill: rgb(var(--ink-rgb));
+		stroke: var(--mute);
+		stroke-width: 1.5;
 	}
 	.town text,
 	.stop text,
 	.pickup text {
-		font: 700 15px var(--font-body);
-		fill: var(--ink);
+		font: 400 13px var(--display);
+		letter-spacing: 0.02em;
+		fill: var(--bone);
 		paint-order: stroke;
-		stroke: #f3dfb4;
-		stroke-width: 5px;
+		stroke: rgb(var(--ink-rgb));
+		stroke-width: 4px;
 	}
 	.town text {
-		font-weight: 500;
-		font-size: 13px;
+		font: 400 12px var(--body);
+		fill: var(--mute);
 	}
 	.stop circle {
-		fill: var(--paper);
-		stroke: var(--ink);
-		stroke-width: 3;
+		fill: rgb(var(--ink-rgb));
+		stroke: var(--bone);
+		stroke-width: 2;
 	}
-	.stop.lunch circle {
-		fill: var(--lake);
-	}
+	.stop.lunch circle,
 	.stop.end circle {
-		fill: var(--corona);
+		fill: var(--magenta);
+		stroke: var(--magenta);
 	}
 	.stop.lunch text,
 	.stop.end text {
-		font-family: var(--font-display);
-		font-weight: 400;
-		font-size: 17px;
+		fill: var(--magenta);
 	}
 	.pickup path {
-		fill: var(--van);
-		stroke: var(--ink);
-		stroke-width: 2.5;
+		fill: var(--magenta);
+		stroke: rgb(var(--ink-rgb));
+		stroke-width: 2;
 	}
 	.pickup circle {
-		fill: var(--paper);
+		fill: rgb(var(--ink-rgb));
 	}
 	.bus {
 		transition: transform 1.2s cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -172,23 +168,21 @@
 		opacity: 0.4;
 	}
 	.halo {
-		fill: var(--corona);
-		stroke: var(--ink);
-		stroke-width: 3;
-	}
-	.van {
-		font-size: 22px;
+		fill: var(--magenta);
+		stroke: rgb(var(--ink-rgb));
+		stroke-width: 2;
+		filter: drop-shadow(0 0 6px var(--magenta));
 	}
 	.bus-name {
-		font: 400 15px var(--font-display);
-		fill: var(--paper);
+		font: 400 13px var(--display);
+		fill: var(--bone);
 		paint-order: stroke;
-		stroke: var(--ink);
-		stroke-width: 5px;
+		stroke: rgb(var(--ink-rgb));
+		stroke-width: 4px;
 	}
 	figcaption {
-		margin-top: 1.1rem;
-		font-size: 0.95rem;
-		opacity: 0.85;
+		margin-top: 10px;
+		font-size: 14px;
+		color: var(--mute);
 	}
 </style>

@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import BusStage from '#lib/shuttle/BusStage.svelte';
-	import RoadStrip from '#lib/shuttle/RoadStrip.svelte';
+	import { world } from '#lib/journey/world.svelte.ts';
 	import RouteMap from '#lib/shuttle/RouteMap.svelte';
-	import { STATUS_EMOJI, STATUS_LABEL, STATUS_LINE } from '#lib/shuttle/types.ts';
+	import { shuttleStops } from '#lib/shuttle/geo.ts';
+	import { STATUS_LABEL, STATUS_LINE } from '#lib/shuttle/types.ts';
 	import { ago, formatDeparture } from '#lib/shuttle/format.ts';
 	import type { LiveData } from '#lib/shuttle/live.ts';
 	import type { PageProps } from './$types';
@@ -17,9 +17,15 @@
 	const trips = $derived(live?.trips ?? data.trips);
 	const settings = $derived(live?.settings ?? data.settings);
 	const bus = $derived(trips.find((t) => t.id === (picked || data.selected)) ?? trips[0]);
-	const lunchLine = $derived(
-		`${settings.lunchPlace}, about ${settings.lunchMinutes} minutes`
+	const lunch = $derived(`${settings.lunchPlace}, about ${settings.lunchMinutes} minutes`);
+	const line = $derived(
+		!bus ? '' : bus.note || (bus.status === 'lunch_break' ? `Eating at ${lunch}.` : STATUS_LINE[bus.status])
 	);
+	const pct = (x: number) => `${(x * 100).toFixed(2)}%`;
+	const stopName = (id: string, name: string) => (id === 'addis' ? (bus?.pickupName || name) : name);
+
+	// The van on the road behind the page sits where the bus is.
+	$effect(() => world.focus(bus?.progress ?? 0));
 
 	onMount(() => {
 		const refresh = async () => {
@@ -29,7 +35,7 @@
 				const r = await fetch('/api/bus', { cache: 'no-store' });
 				if (r.ok) live = await r.json();
 			} catch {
-				// Spotty signal on the road: keep showing the last known position.
+				// Spotty signal on the road: keep the last known position.
 			}
 		};
 		const timer = setInterval(refresh, 15_000);
@@ -41,188 +47,118 @@
 	});
 </script>
 
-<svelte:head><title>Bus tracker · Eclipse</title></svelte:head>
+<svelte:head><title>Where’s the bus? · Eclipse</title></svelte:head>
 
-<main>
-	<h1>Where’s the bus?</h1>
+<h1 class="title">Where’s the bus?</h1>
 
-	{#if !bus}
-		<div class="card empty">
-			<p>The bus isn’t scheduled yet. It shows up here as soon as the crew adds it.</p>
-			<a class="btn" href="/shuttle">See pickup details</a>
-		</div>
-	{:else}
-		{#if trips.length > 1}
-			<div class="picker" role="group" aria-label="Choose a bus">
-				{#each trips as t (t.id)}
-					<button class:on={t.id === bus.id} aria-pressed={t.id === bus.id} onclick={() => (picked = t.id)}>
-						{STATUS_EMOJI[t.status]} {t.busName}
-					</button>
-				{/each}
-			</div>
-		{/if}
-
-		<BusStage progress={bus.progress}>
-			<div class="sticker s-{bus.status}" aria-live="polite">
-				<span class="big-emoji" aria-hidden="true">{STATUS_EMOJI[bus.status]}</span>
-				<div>
-					<p class="state">{STATUS_LABEL[bus.status]}</p>
-					<p class="line">
-						{bus.note || (bus.status === 'lunch_break' ? `Eating at ${lunchLine}.` : STATUS_LINE[bus.status])}
-					</p>
-					<p class="when">Updated {ago(bus.updatedAt, now)}</p>
-				</div>
-			</div>
-		</BusStage>
-
-		<section class="strip-wrap" aria-label="Progress along the road">
-			<RoadStrip progress={bus.progress} lunchLabel="Lunch" />
-		</section>
-
-		<div class="below">
-			<RouteMap buses={trips} pickupPoints={data.pickupPoints} highlight={bus.id} />
-			<aside class="card">
-				<h2>{bus.busName}</h2>
-				<dl>
-					<dt>Leaves</dt>
-					<dd>{formatDeparture(bus.departsAt)}</dd>
-					<dt>Pickup</dt>
-					<dd>{bus.pickupName}</dd>
-					<dt>Lunch</dt>
-					<dd>{lunchLine}</dd>
-					<dt>Arrives</dt>
-					<dd>Lake Langano campsite</dd>
-				</dl>
-				<p>No seat yet? There’s still room until the bus leaves.</p>
-				<a class="btn" href="/shuttle">Save a seat</a>
-			</aside>
+{#if !bus}
+	<p class="lede">The bus isn’t scheduled yet. It shows up here as soon as the crew adds it.</p>
+	<a class="btn" href="/shuttle">See pickup details</a>
+{:else}
+	{#if trips.length > 1}
+		<div class="row picker" role="group" aria-label="Choose a bus">
+			{#each trips as t (t.id)}
+				<button class="btn small" class:ghost={t.id !== bus.id} aria-pressed={t.id === bus.id} onclick={() => (picked = t.id)}>
+					{t.busName}
+				</button>
+			{/each}
 		</div>
 	{/if}
-</main>
+
+	<div class="sticker" aria-live="polite">
+		<span class="chip status-{bus.status}"><i></i>{STATUS_LABEL[bus.status]}</span>
+		<p>{line}</p>
+		<small>Updated {ago(bus.updatedAt, now)}</small>
+	</div>
+
+	<div class="road" aria-label="The bus is {Math.round(bus.progress * 100)} percent of the way to Langano">
+		<ol>
+			{#each shuttleStops as s (s.id)}
+				<li class:passed={bus.progress >= s.at - 0.001} style:left={pct(s.at)}>
+					<i></i>{stopName(s.id, s.name)}
+					{#if s.id === 'ziway'}<em>Lunch</em>{/if}
+				</li>
+			{/each}
+		</ol>
+		<div class="road-line">
+			<span style:width={pct(bus.progress)}></span>
+			<b class="road-bus" style:left={pct(bus.progress)}>{bus.busName}</b>
+		</div>
+	</div>
+
+	<dl class="facts">
+		<div><dt>Leaves</dt><dd>{formatDeparture(bus.departsAt)}</dd></div>
+		<div><dt>From</dt><dd>{bus.pickupName}</dd></div>
+		<div><dt>Lunch</dt><dd>{lunch}</dd></div>
+		<div><dt>Arrives</dt><dd>Lake Langano campsite</dd></div>
+	</dl>
+
+	<RouteMap buses={trips} pickupPoints={data.pickupPoints} highlight={bus.id} />
+
+	<p class="more">No seat yet? There’s room until the bus leaves. <a href="/shuttle">Save a seat</a></p>
+{/if}
 
 <style>
-	main {
-		max-width: 1140px;
-		margin: 0 auto;
-		padding: 6.5rem 1.25rem 5rem;
-	}
-	h1 {
-		font-size: clamp(3rem, 9vw, 6rem);
-		color: var(--corona);
-		transform: rotate(-3deg);
-		transform-origin: left;
-		text-shadow:
-			3px 3px 0 var(--van),
-			6px 6px 0 var(--dusk);
-		margin-bottom: 0.4em;
-	}
 	.picker {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.6rem;
-		margin-bottom: 1.25rem;
+		margin-bottom: 20px;
 	}
-	.picker button {
-		font: 700 1rem var(--font-body);
-		padding: 0.55rem 1.1rem;
-		border-radius: 999px;
-		border: 3px solid var(--ink);
-		background: var(--paper);
-		color: var(--ink);
-		cursor: pointer;
-		box-shadow: 0 4px 0 var(--ink);
-	}
-	.picker button.on {
-		background: var(--corona);
-	}
-	.picker button:active {
-		transform: translateY(3px);
-		box-shadow: 0 1px 0 var(--ink);
-	}
-
 	.sticker {
-		position: absolute;
-		left: 1.25rem;
-		top: 1.25rem;
-		max-width: min(30rem, calc(100% - 2.5rem));
-		display: flex;
-		gap: 1rem;
-		align-items: center;
-		background: var(--paper);
-		color: var(--ink);
-		border: 3px solid var(--ink);
-		border-radius: 22px;
-		padding: 1rem 1.25rem;
-		box-shadow: 0 8px 0 var(--ink);
-		transform: rotate(-2deg);
-		z-index: 2;
+		position: static;
+		max-width: none;
 	}
-	.s-delayed {
-		background: var(--van);
+	.road {
+		padding: 30px 30px 24px;
 	}
-	.s-lunch_break {
-		background: var(--lake);
+	.road li {
+		white-space: nowrap;
 	}
-	.s-arrived {
-		background: var(--corona);
+	/* Keep the end labels inside the strip on narrow screens. */
+	.road li:first-child {
+		transform: translateX(-6px);
+		justify-items: start;
+		text-align: left;
 	}
-	.big-emoji {
-		font-size: 3rem;
-		line-height: 1;
+	.road li:last-child {
+		transform: translateX(calc(-100% + 6px));
+		justify-items: end;
+		text-align: right;
 	}
-	.state {
-		font-family: var(--font-display);
-		font-size: clamp(1.6rem, 4vw, 2.2rem);
-		line-height: 1.1;
-		margin: 0;
+	.road-bus {
+		white-space: nowrap;
 	}
-	.line {
-		margin: 0.2rem 0 0;
-		font-weight: 600;
-	}
-	.when {
-		margin: 0.3rem 0 0;
-		font-size: 0.85rem;
-		opacity: 0.75;
-	}
-
-	.strip-wrap {
-		margin: 2.5rem 0 1.5rem;
-	}
-
-	.below {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
-		gap: 2rem;
-		align-items: start;
-	}
-	aside h2 {
-		font-size: 2.4rem;
-		color: var(--dusk);
-	}
-	dl {
-		display: grid;
-		grid-template-columns: auto 1fr;
-		gap: 0.4rem 1.25rem;
-		margin: 0 0 1.25rem;
-	}
-	dt {
-		font-weight: 800;
-	}
-	dd {
-		margin: 0;
-	}
-	.empty {
-		max-width: 32rem;
-	}
-	@media (max-width: 800px) {
-		.below {
-			grid-template-columns: 1fr;
+	/* On phones the stops sit close together: alternate labels above and below the dots. */
+	@media (max-width: 560px) {
+		.road ol {
+			height: 96px;
 		}
-		.sticker {
-			left: 0.75rem;
-			right: 0.75rem;
-			top: 0.75rem;
+		.road li {
+			top: 34px;
+			font-size: 12px;
 		}
+		.road li:nth-child(even) {
+			top: auto;
+			bottom: 50px;
+			display: flex;
+			flex-direction: column-reverse;
+			align-items: center;
+		}
+		.road li:last-child {
+			align-items: flex-end;
+		}
+		.road li:nth-child(even) i {
+			margin: 6px 0 0;
+		}
+	}
+	.facts {
+		margin: 8px 0 32px;
+	}
+	.facts dt {
+		color: var(--mute);
+	}
+	.more {
+		margin-top: 28px;
+	}
+	.more a {
+		color: var(--lime);
 	}
 </style>

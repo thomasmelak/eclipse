@@ -25,8 +25,7 @@
 
 <svelte:head><title>Shuttle desk · Eclipse</title></svelte:head>
 
-<main>
-	<h1>Shuttle desk</h1>
+<h1 class="title">Shuttle desk</h1>
 
 	{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
 
@@ -58,14 +57,14 @@
 					<div class="quick">
 						{#each quick as q (q.label)}
 							<button
-								class="chip"
+								class="quick-btn"
 								class:on={t.status === q.status && Math.abs(t.progress - q.at) < 0.015}
 								name="status"
 								value={q.status}
 								onclick={() => (slider[t.id] = Math.round(q.at * 100))}>{q.label}</button
 							>
 						{/each}
-						<button class="chip warn" name="status" value="delayed" onclick={() => (slider[t.id] = pct)}>🔧 Running late</button>
+						<button class="quick-btn warn" name="status" value="delayed" onclick={() => (slider[t.id] = pct)}>🔧 Running late</button>
 					</div>
 					<details>
 						<summary>Fine-tune position, status or note</summary>
@@ -123,7 +122,7 @@
 											<td>
 												<form method="POST" action="?/cancelSeat" use:enhance>
 													<input type="hidden" name="code" value={r.code} />
-													<button class="btn ghost small">Cancel</button>
+													<button class="btn small inline">Cancel</button>
 												</form>
 											</td>
 										</tr>
@@ -136,7 +135,7 @@
 					{/if}
 					<form method="POST" action="?/deleteTrip" use:enhance>
 						<input type="hidden" name="id" value={t.id} />
-						<button class="btn danger small">Delete bus</button>
+						<button class="btn small inline">Delete bus</button>
 					</form>
 				</details>
 			{/each}
@@ -171,7 +170,7 @@
 					</form>
 					<form method="POST" action="?/deletePoint" use:enhance>
 						<input type="hidden" name="id" value={p.id} />
-						<button class="btn danger small">Delete pickup point</button>
+						<button class="btn small inline">Delete pickup point</button>
 					</form>
 				</details>
 			{/each}
@@ -197,18 +196,10 @@
 			</form>
 		</section>
 	{/if}
-</main>
 
 <style>
-	main {
-		max-width: 960px;
-		margin: 0 auto;
-		padding: 6.5rem 1.25rem 5rem;
-	}
-	h1 {
-		font-size: clamp(2.6rem, 7vw, 4rem);
-		color: var(--corona);
-	}
+
+
 	h2 {
 		font-size: 2rem;
 		margin-top: 2.5rem;
@@ -243,20 +234,20 @@
 		gap: 0.5rem;
 		margin: 1rem 0;
 	}
-	.chip {
-		font: 700 0.95rem var(--font-body);
+	.quick-btn {
+		font: 600 0.95rem var(--body);
 		padding: 0.6rem 0.9rem;
 		border-radius: 999px;
-		border: 3px solid var(--ink);
+		border: 1.5px solid var(--ink);
 		background: #fff;
 		color: var(--ink);
 		cursor: pointer;
 		min-height: 44px;
 	}
-	.chip.on {
+	.quick-btn.on {
 		background: var(--corona);
 	}
-	.chip.warn {
+	.quick-btn.warn {
 		background: var(--van);
 	}
 	.slide {
@@ -290,9 +281,15 @@
 	.wide {
 		grid-column: 1 / -1;
 	}
-	.btn.small {
-		padding: 0.45rem 0.9rem;
-		font-size: 0.9rem;
+	.card .btn {
+		justify-self: start;
+		background: var(--ink);
+		color: var(--bone);
+	}
+	.card .btn.inline {
+		background: transparent;
+		color: var(--ink);
+		box-shadow: inset 0 0 0 1.5px var(--ink);
 	}
 	.table-wrap {
 		overflow-x: auto;
@@ -316,17 +313,14 @@
 		display: flex;
 		justify-content: flex-end;
 	}
+	.logout .btn {
+		background: transparent;
+		color: var(--bone);
+		box-shadow: inset 0 0 0 1.5px rgba(var(--bone-rgb), 0.6);
+	}
 	.login {
 		display: grid;
 		gap: 1rem;
 		max-width: 24rem;
-	}
-	.error {
-		background: var(--van);
-		color: var(--ink);
-		font-weight: 700;
-		border: 3px solid var(--ink);
-		border-radius: 14px;
-		padding: 0.8rem 1rem;
 	}
 </style>
