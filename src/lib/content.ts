@@ -34,8 +34,7 @@ export interface MerchItem {
 export const CHAPTERS: Chapter[] = [
 	...ROMAN.slice(0, 14).map((n) => ({ n, observed: false })),
 	{
-		n: 'XV', observed: true, place: 'Pelican Paradise Resort, Bishoftu', water: 'Lake Babugaya', pos: '08.8°N 39.0°E', dates: 'Jun 2026',
-		note: 'exact dates unconfirmed, recapped 19 June',
+		n: 'XV', observed: true, place: 'Pelican Paradise Resort, Bishoftu', water: 'Lake Babugaya', pos: '08.8°N 39.0°E', dates: 'June 2026',
 		text: 'Venture Addis posted it as "Moments from the 15th Edition". A crater-lake resort an hour southeast of Addis, sound going until the light came back.'
 	},
 	{
@@ -84,8 +83,7 @@ export const MERCH: MerchItem[] = [
 
 export const LEGS: [string, string, number, string, string][] = [
 	['Addis Ababa', 'Mojo', 73, 'about 1 h 15', 'Expressway. Fast and paved.'],
-	['Mojo', 'Meki', 59, 'about 1 h', 'Down into the Rift. Fuel here, not later.'],
-	['Meki', 'Ziway', 32, 'about 30 min', 'Flat, straight, acacias. Lunch at the lake.'],
+	['Mojo', 'Ziway', 91, 'about 1 h 30', 'Down into the Rift, then flat and straight through the acacias. Lunch at the lake.'],
 	['Ziway', 'Lake Langano', 48, 'about 45 min', 'The last stretch to camp is graded gravel. Slow after rain.']
 ];
 export const BRING: [string, string][] = [
@@ -113,11 +111,11 @@ export const CAMP_KEY: [string, string][] = [
 ];
 
 /** Moon phase name and illumination for a date (good to about a day). */
-export function moonPhase(d = new Date()): { name: string; lit: number } {
+export function moonPhase(d = new Date()): { name: string; lit: number; f: number } {
 	const synodic = 29.530588853;
 	const ref = Date.UTC(2000, 0, 6, 18, 14);
 	const age = ((((d.getTime() - ref) / 86400000) % synodic) + synodic) % synodic;
 	const lit = Math.round(((1 - Math.cos((2 * Math.PI * age) / synodic)) / 2) * 100);
 	const names = ['New moon', 'Waxing crescent', 'First quarter', 'Waxing gibbous', 'Full moon', 'Waning gibbous', 'Last quarter', 'Waning crescent'];
-	return { name: names[Math.round((age / synodic) * 8) % 8], lit };
+	return { name: names[Math.round((age / synodic) * 8) % 8], lit, f: age / synodic };
 }

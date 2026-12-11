@@ -19,9 +19,9 @@
 		<p>Look up your room or tent to see your dates, switch things around or cancel.</p>
 	</div>
 
-	<div class="tag-wrap">
+	<div class="lookup-wrap">
 		<form
-			class="tag"
+			class="lookup"
 			method="POST"
 			action="?/find"
 			use:enhance={() => {
@@ -36,18 +36,6 @@
 			<h2>Find my booking</h2>
 
 			<label class="field">
-				Booking reference
-				<input
-					name="ref"
-					placeholder="ECL-XXXXX"
-					autocomplete="off"
-					autocapitalize="characters"
-					spellcheck="false"
-					required
-					value={form?.ref ?? data.prefillRef}
-				/>
-			</label>
-			<label class="field">
 				Email you booked with
 				<input name="email" type="email" autocomplete="email" required value={form?.email ?? ''} />
 			</label>
@@ -58,10 +46,11 @@
 
 			<button class="btn" disabled={busy}>{busy ? 'Looking…' : 'Find my booking'}</button>
 
-			<p class="small">Your reference is in the confirmation message you got after paying.</p>
+			<p class="small">On the live site we email you a link to your bookings. This demo opens them straight away.</p>
+			{#if form && "found" in form}<p class="small" role="status">{form.found} bookings under that email, listed below.</p>{/if}
 			{#if data.demo}
 				<p class="small demo">
-					Dev demo: <code>{data.demo.ref}</code> with <code>{data.demo.email}</code>
+					Dev demo: <code>{data.demo.email}</code>
 				</p>
 			{/if}
 		</form>
@@ -69,7 +58,7 @@
 
 	{#if data.saved.length}
 		<section class="saved" aria-labelledby="saved-title">
-			<h2 id="saved-title">Opened on this device</h2>
+			<h2 id="saved-title">Your bookings</h2>
 			<ul>
 				{#each data.saved as b (b.ref)}
 					<li>
@@ -103,7 +92,7 @@
 		font-size: 19px;
 		color: var(--mute);
 	}
-	.tag {
+	.lookup {
 		display: grid;
 		gap: 16px;
 		padding: 26px;
@@ -111,14 +100,14 @@
 		background: var(--bone);
 		color: var(--ink);
 	}
-	.tag h2 {
+	.lookup h2 {
 		margin: 0;
 		font: 400 24px var(--display);
 	}
-	.tag .field {
+	.lookup .field {
 		color: var(--ink);
 	}
-	.tag .btn {
+	.lookup .btn {
 		background: var(--ink);
 		color: var(--bone);
 	}

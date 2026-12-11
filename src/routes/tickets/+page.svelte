@@ -33,7 +33,7 @@
 	{#each PASSES[plan] as p (p.id)}
 		<li class:open={picked === p.id}>
 			<button class="pass-row" aria-expanded={picked === p.id} onclick={() => (picked = picked === p.id ? null : p.id)}>
-				<span><b>{p.name}</b>{#if p.popular} <i class="tag">Most taken</i>{/if}<small>{p.line}</small></span>
+				<span><b>{p.name}</b>{#if p.popular} <i class="badge">Most taken</i>{/if}<small>{p.line}</small></span>
 				<strong>{birr(p.price)}{#if plan === 'family'}<em>/mo</em>{/if}</strong>
 			</button>
 			{#if picked === p.id}

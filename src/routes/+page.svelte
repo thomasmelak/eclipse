@@ -5,6 +5,7 @@
 	import { CHAPTERS, PARTNERS } from '#lib/content.ts';
 	import { formatDay } from '#lib/dates.ts';
 	import AlertForm from '#lib/components/AlertForm.svelte';
+	import MiniMap from '#lib/components/MiniMap.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -12,8 +13,7 @@
 	const birr = (n: number) => `${new Intl.NumberFormat('en-US').format(n)} ETB`;
 	const copy: Record<string, [string, string, { href: string; label: string; ghost?: boolean } | null]> = {
 		addis: ['8:00 AM, Atmosphere', 'Everyone meets at Atmosphere in Bole and leaves together on one bus.', { href: '/shuttle', label: 'Save my seat' }],
-		mojo: ['Down off the plateau', 'The city thins out, the road drops toward the Rift and the air gets warmer with every kilometre.', null],
-		meki: ['Into the Rift', 'Flat land, acacias, and the first glimpse of water. Windows down from here.', null],
+		mojo: ['Down into the Rift', 'The city thins out and the road drops toward the Rift. Flat land, acacias, windows down.', null],
 		ziway: ['Lunch in Ziway', 'We stop by the lake for about an hour. Eat, stretch, find the bathroom.', { href: '/bus', label: "Where's the bus now?", ghost: true }],
 		langano: ['Langano', 'The camp sits on a low bluff above the lake. Tents under the acacias, rooms by the shore, and a little cliff nearby for side quests.', { href: '/bookings', label: 'Manage my booking' }]
 	};
@@ -21,6 +21,8 @@
 	let journey: HTMLElement;
 	let after: HTMLElement;
 	let atEnd = $state(false);
+	let progress = $state(0);
+	let endP = $state(0);
 	let timer: ReturnType<typeof setTimeout>;
 
 	function advance() {
@@ -36,6 +38,8 @@
 		const p = Math.min(1, Math.max(0, scrollY / drive));
 		const e = Math.min(1, Math.max(0, (scrollY - drive) / Math.max(1, tail)));
 		world.focus(p, e);
+		progress = p;
+		endP = e;
 		document.body.style.setProperty('--p', p.toFixed(4));
 		// the text-free Langano view is a pause, not the end: cue the next section and move on
 		atEnd = e > 0.12 && e < 0.995;
@@ -71,6 +75,7 @@
 		</article>
 	{/each}
 	<div class="end-space" aria-hidden="true"></div>
+	<MiniMap {progress} end={endP} />
 	<button class="next-cue" onclick={advance}>Beds by the lake<span aria-hidden="true"></span></button>
 </section>
 

@@ -14,6 +14,10 @@ const INK = new THREE.Color('#0b0b0a');
 const BONE = new THREE.Color('#ece6d9');
 const GOLD = new THREE.Color('#e3bf7a');
 const FOG = new THREE.Color('#121211');
+// light mode is its own drawing, not a negative: warm paper, ink lines, ochre in place of gold
+const PAPER = new THREE.Color('#ebe5d8');
+const INKL = new THREE.Color('#1b1a17');
+const OCHRE = new THREE.Color('#8a6424');
 const KEY = new THREE.Vector3(0.35, 0.75, 0.55).normalize();
 const MOON = new THREE.Vector3(0.42, 0.2, -1).normalize();
 
@@ -116,11 +120,17 @@ const SHARED = {
 	uBone: { value: BONE },
 	uGold: { value: GOLD },
 	uFog: { value: FOG },
+	uLight: { value: 0 },
+	uPaper: { value: PAPER },
+	uInkL: { value: INKL },
+	uOchre: { value: OCHRE },
 	uTime: { value: 0 },
 	uMoonR: { value: 0.05 },
 	uReveal: { value: 0 },
 	uEnergy: { value: 0 },
-	uKick: { value: 0 }
+	uKick: { value: 0 },
+	uPhase: { value: 0 },
+	uBus: { value: new THREE.Vector3() }
 };
 const VERT = /* glsl */ `
 	varying vec3 vW; varying vec3 vN;
@@ -156,7 +166,9 @@ function contourMaterial({ density = 6, index = 5, fill = 1, line = 1, rim = 0.3
 		vertexShader: VERT,
 		fragmentShader: /* glsl */ `
 			uniform vec3 uKey, uMoon, uInk, uBone, uGold, uFog;
-			uniform float uDensity, uIndex, uFill, uLine, uRim, uNear, uFar, uGlow, uReveal, uTime, uEnergy, uKick;
+			uniform float uDensity, uIndex, uFill, uLine, uRim, uNear, uFar, uGlow, uReveal, uTime, uEnergy, uKick, uPhase;
+			uniform vec3 uBus;
+			uniform float uLight; uniform vec3 uPaper, uInkL, uOchre;
 			varying vec3 vW; varying vec3 vN;
 			${LINES}
 			void main(){
@@ -164,8 +176,7 @@ function contourMaterial({ density = 6, index = 5, fill = 1, line = 1, rim = 0.3
 				if (!gl_FrontFacing) N = -N;
 				vec3 V = normalize(cameraPosition - vW);
 				float lam = max(dot(N, uKey), 0.);
-				// the lines breathe with the music: a lift on every kick and a slow swell along the road
-				float h = vW.y * uDensity + uEnergy * (uKick * .45 + sin(vW.x * .045 + vW.z * .02 + uTime * 1.6) * .18);
+				float h = vW.y * uDensity;
 				float l1 = contour(h, 1.0);
 				float l5 = contour(h / uIndex, 1.7);
 				float crowd = clamp(fwidth(h) * 2.2, 0., 1.);
@@ -173,13 +184,27 @@ function contourMaterial({ density = 6, index = 5, fill = 1, line = 1, rim = 0.3
 				float back = pow(max(dot(-V, uMoon), 0.), 6.);
 				float rim = pow(1. - abs(dot(N, V)), 3.5) * uRim * (.35 + back * .4);
 				vec3 col = uInk * uFill * (.8 + lam * .7);
-				col += uBone * lines * (.16 + .84 * lam) * uLine;
+				// with sound on the lines breathe with the kick: they dim between beats and flare on each one
+				// (only brightness changes; nothing moves or scales)
+				float pulse = mix(1., .45 + 1.15 * uKick, uEnergy);
+				col += uBone * lines * (.16 + .84 * lam) * uLine * pulse;
+				float ring = 0.;
 				col += uBone * rim;
 				col += uGold * uGlow;
 				float d = length(vW - cameraPosition);
 				float rr = uReveal * uReveal * 950.; float shown = 1. - smoothstep(rr - 60., rr - 10., d);
 				col *= mix(.0, 1., shown);
 				col = mix(col, uFog, smoothstep(uNear, uFar, d) * shown);
+				if (uLight > .5) {
+					// paper shaded by the key light, ink lines, a pencil edge on silhouettes
+					float fog = smoothstep(uNear, uFar, d);
+					vec3 paper = uPaper * (.88 + lam * .16) * mix(1., .95, uFill * (1. - lam));
+					vec3 lc = mix(paper, uInkL, clamp(lines * (.62 + .38 * lam) * uLine * (1.05 - fog * .75) * pulse, 0., .95));
+					lc = mix(lc, uInkL, clamp(pow(1. - abs(dot(N, V)), 3.) * uRim * .9, 0., .6));
+					lc = mix(lc, uOchre, clamp(lines * ring * 1.4 + uGlow * 4., 0., .9));
+					lc = mix(lc, uPaper * .97, fog * .7);
+					col = mix(uPaper, lc, shown);
+				}
 				gl_FragColor = vec4(col, 1.);
 			}`
 	});
@@ -194,6 +219,7 @@ function skyMaterial() {
 			void main(){ vDir = normalize((modelMatrix * vec4(position, 1.)).xyz - cameraPosition); gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.); }`,
 		fragmentShader: /* glsl */ `
 			uniform vec3 uMoon, uBone, uGold, uFog; uniform float uTime, uMoonR, uEnergy, uReveal, uKick;
+			uniform float uLight; uniform vec3 uPaper, uInkL, uOchre;
 			varying vec3 vDir;
 			float hash3(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 			void main(){
@@ -213,11 +239,20 @@ function skyMaterial() {
 				float s = hash3(c);
 				col += uBone * step(.9965, s) * (s - .9965) * 220. * smoothstep(.02, .3, e) * smoothstep(R * 2., R * 6., d);
 				// corona and the moon
-				float beat = uKick * (.3 + uEnergy);
+				float beat = uKick * uEnergy;
 				col += uGold * (.1 + .12 * beat) * exp(-max(d - R, 0.) * (18. - 8. * beat));
 				col += uGold * .55 * exp(-abs(d - R) * (220. - 40. * beat));
 				col = mix(col, vec3(.004), smoothstep(R, R - .0015, d));
 				col = mix(col, uBone, smoothstep(R + .0022, R + .0006, d) * smoothstep(R - .0018, R, d) * .85);
+				if (uLight > .5) {
+					// a pale day sky and a black disc: the eclipse itself, with an ochre corona
+					vec3 sc = mix(uPaper * 1.01, uPaper * vec3(.9, .9, .88), smoothstep(0., .6, e));
+					sc = mix(sc, uInkL, ring * (.1 + .12 * uEnergy) * uReveal * smoothstep(.9, R * 1.5, d) * smoothstep(-.02, .05, e));
+					sc = mix(sc, uOchre, clamp((.25 + .2 * beat) * exp(-max(d - R, 0.) * (14. - 6. * beat)), 0., .6));
+					sc = mix(sc, uOchre * .8, clamp(exp(-abs(d - R) * (200. - 40. * beat)), 0., 1.));
+					sc = mix(sc, uInkL, smoothstep(R, R - .0015, d));
+					col = sc;
+				}
 				gl_FragColor = vec4(col, 1.);
 			}`
 	});
@@ -229,6 +264,7 @@ function waterMaterial() {
 		vertexShader: VERT,
 		fragmentShader: /* glsl */ `
 			uniform vec3 uMoon, uBone, uGold, uFog, uInk; uniform float uTime, uEnergy, uReveal, uKick;
+			uniform float uLight; uniform vec3 uPaper, uInkL, uOchre;
 			varying vec3 vW; varying vec3 vN;
 			${LINES}
 			void main(){
@@ -246,6 +282,13 @@ function waterMaterial() {
 				col += uBone * rip * beat * .08;
 				col *= uReveal;
 				col = mix(col, uFog, smoothstep(140., 380., dist) * .8);
+				if (uLight > .5) {
+					vec3 wc = uPaper * vec3(.78, .79, .8);
+					wc = mix(wc, uInkL, rip * .55 * smoothstep(320., 30., dist));
+					wc = mix(wc, uOchre, clamp(glint * (.4 + rip * .6 + beat * .5), 0., .85));
+					wc = mix(uPaper, wc, uReveal);
+					col = mix(wc, uPaper * .97, smoothstep(140., 380., dist) * .8);
+				}
 				gl_FragColor = vec4(col, 1.);
 			}`
 	});
@@ -258,6 +301,7 @@ function roadMaterial() {
 			void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
 		fragmentShader: /* glsl */ `
 			uniform vec3 uBone, uFog; varying vec3 vW; varying vec2 vUv;
+			uniform float uLight; uniform vec3 uPaper, uInkL, uOchre;
 			void main(){
 				float z = vW.z;
 				float aw = fwidth(z);
@@ -268,6 +312,11 @@ function roadMaterial() {
 				col += uBone * (edge * .55 + dash * .7);
 				float d = length(vW - cameraPosition);
 				col = mix(col, uFog, smoothstep(60., 260., d));
+				if (uLight > .5) {
+					vec3 rc = uInkL * (1.2 + grain * .4);
+					rc = mix(rc, uPaper, edge * .8 + dash * .9);
+					col = mix(rc, uPaper * .97, smoothstep(60., 260., d));
+				}
 				gl_FragColor = vec4(col, 1.);
 			}`
 	});
@@ -385,6 +434,8 @@ function makeBuildingSet(random, list) {
 
 // ------------------------------------------------------------ stage
 export function createJourney(canvas, { labels = null, pixelRatio = Math.min(devicePixelRatio, 2), beat = null, vanUrl = null } = {}) {
+	const themed = [];
+	const themeMat = (material, light) => (themed.push({ material, light, dark: material.color.clone() }), material);
 	const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 	renderer.setPixelRatio(pixelRatio);
 	renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -481,7 +532,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 				}
 			}
 		}
-		scene.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(wirePts), new THREE.LineBasicMaterial({ color: BONE, transparent: true, opacity: 0.35 })));
+		scene.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(wirePts), themeMat(new THREE.LineBasicMaterial({ color: BONE, transparent: true, opacity: 0.35 }), INKL)));
 	}
 
 	// towns
@@ -512,7 +563,6 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 	}
 	cluster(-110, 150, 130, { zMin: -16, zMax: -80, hMin: 3, hMax: 22, roofs: 0.15 });
 	cluster(228, 280, 26, { zMin: -14, zMax: -40, hMin: 2.4, hMax: 7 });
-	cluster(448, 490, 20, { zMin: -14, zMax: -36, hMin: 2.4, hMax: 6 });
 	cluster(640, 690, 22, { zMin: -14, zMax: -28, hMin: 2.4, hMax: 6 });
 	// the pickup: Atmosphere, a low lounge with a canopy
 	scene.add(new THREE.Mesh(makeBuildingSet(random, [
@@ -522,7 +572,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 	lights.push(...[-1, 2, 5, 8, 11].map((dx) => new THREE.Vector3(dx, roadY(6) + 1.6, -7.95)));
 	{
 		const g = new THREE.BufferGeometry().setFromPoints(lights);
-		scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: GOLD, size: 0.22, sizeAttenuation: true, transparent: true, opacity: 0.9 })));
+		scene.add(new THREE.Points(g, themeMat(new THREE.PointsMaterial({ color: GOLD, size: 0.22, sizeAttenuation: true, transparent: true, opacity: 0.9 }), OCHRE)));
 	}
 
 	// acacias: a handful of shapes, many instances
@@ -633,7 +683,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 			glowPts.push(new THREE.Vector3(x, heightAt(x, z) + 0.5, z + 1));
 		}
 		scene.add(new THREE.Mesh(mergeGeometries(tents), fabric));
-		scene.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(glowPts), new THREE.PointsMaterial({ color: GOLD, size: 0.5, transparent: true, opacity: 0.75 })));
+		scene.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(glowPts), themeMat(new THREE.PointsMaterial({ color: GOLD, size: 0.5, transparent: true, opacity: 0.75 }), OCHRE)));
 		const warm = new THREE.PointLight(GOLD, 30, 40, 1.6);
 		warm.position.set(CAMP.x, heightAt(CAMP.x, CAMP.z) + 3, CAMP.z - 8);
 		scene.add(warm);
@@ -677,6 +727,18 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 	// ------------------------------------------------------------ motion
 	const state = { end: 0, endTarget: 0, time: 0, energy: 0, p: 0, target: 0, dist: 0, last: performance.now(), t0: performance.now(), mode: 'side', modeT: 0, modeTarget: 0, running: true, w: 1, h: 1 };
 	const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
+	// the cursor nudges the camera around the bus, just enough to show the world has depth
+	const tilt = { x: 0, y: 0, tx: 0, ty: 0 };
+	const pivot = new THREE.Vector3(), orbit = new THREE.Quaternion(), tiltE = new THREE.Euler();
+	const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const onPointer = (e) => {
+		if (e.pointerType !== 'mouse' || still) return;
+		tilt.tx = (e.clientX / innerWidth) * 2 - 1;
+		tilt.ty = (e.clientY / innerHeight) * 2 - 1;
+	};
+	const onLeave = () => { tilt.tx = 0; tilt.ty = 0; };
+	addEventListener('pointermove', onPointer, { passive: true });
+	document.addEventListener('mouseleave', onLeave);
 	const tmp = new THREE.Vector3();
 
 	function busPose(p) {
@@ -724,11 +786,13 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		SHARED.uEnergy.value = state.energy;
 		const phase = beat?.() ?? ((time * 124) / 60) % 1;
 		SHARED.uKick.value = Math.exp(-phase * 5.5);
+		SHARED.uPhase.value = phase;
 		SHARED.uTime.value = time;
 		SHARED.uMoonR.value = 0.04 + 0.035 * ss(state.p, 0.2, 1) + 0.02 * ss(state.end, 0, 1);
 
 		const pose = busPose(state.p);
 		bus.position.set(pose.x, pose.y, LANE_Z);
+		SHARED.uBus.value.copy(bus.position);
 		bus.rotation.set(0, 0, pose.pitch);
 		driveBus(bus, state.dist, time, Math.abs(moved) / Math.max(dt, 1e-3) > 0.5 ? 1 : 0);
 		headlight.position.set(pose.x + 2.2, pose.y + 0.8, LANE_Z);
@@ -739,6 +803,14 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		rimLight.position.copy(MOON).multiplyScalar(30).add(rimLight.target.position);
 
 		framing(state.p, camPos, camLook);
+		const k = 1 - Math.exp(-dt * 3);
+		tilt.x += (tilt.tx - tilt.x) * k;
+		tilt.y += (tilt.ty - tilt.y) * k;
+		// orbit the whole camera rig around the van, so the van holds its place and the land swings behind it
+		pivot.set(pose.x, pose.y + 1.2, LANE_Z);
+		orbit.setFromEuler(tiltE.set(-tilt.y * 0.07, -tilt.x * 0.2, 0, 'YXZ'));
+		camPos.sub(pivot).applyQuaternion(orbit).add(pivot);
+		camLook.sub(pivot).applyQuaternion(orbit).add(pivot);
 		cam.position.copy(camPos);
 		cam.lookAt(camLook);
 		sky.position.copy(cam.position);
@@ -753,8 +825,10 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 	}
 
 	let raf = 0;
+	let paused = false;
 	const loop = (now) => {
-		frame(now);
+		if (!paused) frame(now);
+		else state.last = now;
 		if (state.running) raf = requestAnimationFrame(loop);
 	};
 	raf = requestAnimationFrame(loop);
@@ -770,6 +844,15 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		},
 		setEnd(e) {
 			state.endTarget = clamp(e, 0, 1);
+		},
+		// stop drawing while something covers the whole screen (the menu)
+		setPaused(v) {
+			paused = !!v;
+		},
+		setTheme(t) {
+			const light = t === 'light';
+			SHARED.uLight.value = light ? 1 : 0;
+			for (const m of themed) m.material.color.copy(light ? m.light : m.dark);
 		},
 		setEnergy(v) {
 			state.energy = clamp(v, 0, 1);
@@ -790,6 +873,8 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		dispose() {
 			state.running = false;
 			cancelAnimationFrame(raf);
+			removeEventListener('pointermove', onPointer);
+			document.removeEventListener('mouseleave', onLeave);
 			renderer.dispose();
 		}
 	};

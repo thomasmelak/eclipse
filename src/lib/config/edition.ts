@@ -35,13 +35,6 @@ export const routeStops: RouteStop[] = [
 		blurb: 'The highway opens up and the bass starts doing its thing.'
 	},
 	{
-		id: 'meki',
-		name: 'Meki',
-		at: 0.52,
-		line: 'Acacia country.',
-		blurb: 'Flat-top trees, rift valley light and a van full of strangers becoming friends.'
-	},
-	{
 		id: 'ziway',
 		name: 'Ziway',
 		at: 0.74,

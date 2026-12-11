@@ -13,6 +13,8 @@ interface Journey {
 	setProgress(p: number): void;
 	setEnd(e: number): void;
 	setEnergy(v: number): void;
+	setTheme(t: 'dark' | 'light'): void;
+	setPaused(v: boolean): void;
 	dispose(): void;
 }
 interface Techno {
@@ -45,6 +47,7 @@ class World {
 				const tag = s.tag ?? (s.id === 'addis' ? 'Pickup, Bole' : '');
 				this.journey.label(`<b>${name}</b>${tag ? `<span>${tag}</span>` : ''}`, x, roadY(x) + 7.5, -7);
 			}
+			this.journey.setTheme(this.theme);
 		} catch {
 			document.body.classList.add('no-webgl');
 		}
@@ -71,7 +74,8 @@ class World {
 	setLevel(v: number) {
 		this.level = v;
 		this.techno?.setLevel(v);
-		this.journey?.setEnergy(this.soundOn ? v : v * 0.35);
+		// the land only moves with the music when the music is on
+		this.journey?.setEnergy(this.soundOn ? v : 0);
 	}
 
 	startSound() {
@@ -96,10 +100,25 @@ class World {
 		this.setLevel(this.level);
 	}
 
+	/** Stop drawing the 3D while something covers the whole screen. */
+	pause(v: boolean) {
+		this.journey?.setPaused(v);
+	}
+
 	toggleTheme() {
 		this.theme = this.theme === 'light' ? 'dark' : 'light';
 		document.documentElement.dataset.theme = this.theme;
 		localStorage.setItem(THEME_KEY, this.theme);
+		// fade the world out, swap its palette, fade it back in
+		const canvas = document.querySelector('.world');
+		const t = this.theme;
+		if (canvas && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+			canvas.classList.add('swap');
+			setTimeout(() => {
+				this.journey?.setTheme(t);
+				canvas.classList.remove('swap');
+			}, 260);
+		} else this.journey?.setTheme(t);
 	}
 }
 
