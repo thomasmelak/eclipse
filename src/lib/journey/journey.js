@@ -750,6 +750,20 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 	};
 	const onLeave = () => { tilt.tx = 0; tilt.ty = 0; };
 	addEventListener('pointermove', onPointer, { passive: true });
+	// on phones, tilting the phone swings the camera the same way the mouse does on a desktop.
+	// The rest angle follows slowly, so whatever way you hold the phone becomes the centre.
+	let rest = null;
+	const onTilt = (e) => {
+		if (e.beta == null || e.gamma == null || still) return;
+		const portrait = !screen.orientation || screen.orientation.type.startsWith('portrait');
+		const side = portrait ? e.gamma : e.beta, fwd = portrait ? e.beta : e.gamma;
+		if (!rest) rest = { side, fwd };
+		rest.side += (side - rest.side) * 0.004;
+		rest.fwd += (fwd - rest.fwd) * 0.004;
+		tilt.tx = clamp((side - rest.side) / 22, -1, 1);
+		tilt.ty = clamp((fwd - rest.fwd) / 22, -1, 1);
+	};
+	addEventListener('deviceorientation', onTilt);
 	document.addEventListener('mouseleave', onLeave);
 	const tmp = new THREE.Vector3();
 
@@ -857,6 +871,11 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		setEnd(e) {
 			state.endTarget = clamp(e, 0, 1);
 		},
+		// iOS only hands out motion after asking, and only from a tap: call this from one
+		enableMotion() {
+			const D = window.DeviceOrientationEvent;
+			if (D && typeof D.requestPermission === 'function') D.requestPermission().catch(() => {});
+		},
 		// stop drawing while something covers the whole screen (the menu)
 		setPaused(v) {
 			paused = !!v;
@@ -886,6 +905,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 			state.running = false;
 			cancelAnimationFrame(raf);
 			removeEventListener('pointermove', onPointer);
+			removeEventListener('deviceorientation', onTilt);
 			document.removeEventListener('mouseleave', onLeave);
 			renderer.dispose();
 		}

@@ -15,6 +15,7 @@ interface Journey {
 	setEnergy(v: number): void;
 	setTheme(t: 'dark' | 'light'): void;
 	setPaused(v: boolean): void;
+	enableMotion(): void;
 	dispose(): void;
 }
 interface Techno {
@@ -62,7 +63,28 @@ class World {
 			addEventListener('pointerdown', resume);
 			addEventListener('keydown', resume);
 		}
-		return () => this.journey?.dispose();
+		// leave the tab and everything stops: no drawing, no sound. Come back and it picks up where it was.
+		const onVisibility = () => {
+			if (document.hidden) {
+				this.journey?.setPaused(true);
+				if (this.soundOn) this.techno?.stop();
+			} else {
+				if (!document.body.classList.contains('menu-open')) this.journey?.setPaused(false);
+				if (this.soundOn) {
+					this.techno?.setLevel(this.level);
+					this.techno?.start();
+				}
+			}
+		};
+		document.addEventListener('visibilitychange', onVisibility);
+		// iOS only hands out phone tilt after asking, from a tap
+		const askMotion = () => this.journey?.enableMotion();
+		addEventListener('touchend', askMotion, { once: true });
+		return () => {
+			document.removeEventListener('visibilitychange', onVisibility);
+			removeEventListener('touchend', askMotion);
+			this.journey?.dispose();
+		};
 	}
 
 	focus(progress: number, end = 0) {
