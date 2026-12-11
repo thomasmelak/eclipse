@@ -195,7 +195,7 @@ function contourMaterial({ density = 6, index = 5, fill = 1, line = 1, rim = 0.3
 				float pulse = mix(1., .45 + 1.15 * uKick, uEnergy);
 				// a tinted material (the acacias) draws its lines in its own colour and carries a little of it in the fill
 				vec3 lineCol = mix(uBone, uTint, uTintAmt);
-				col = mix(col, uTint * (.10 + lam * .16), uTintAmt);
+				col = mix(col, uTint * (.10 + lam * .16), uTintAmt * .5);
 				col += lineCol * lines * (.4 + .6 * lam) * uLine * pulse; // lines read from any side, since the camera now circles the van
 				float ring = 0.;
 				col += uBone * rim;
@@ -208,7 +208,7 @@ function contourMaterial({ density = 6, index = 5, fill = 1, line = 1, rim = 0.3
 					// paper shaded by the key light, ink lines, a pencil edge on silhouettes
 					float fog = smoothstep(uNear, uFar, d);
 					vec3 paper = uPaper * (.88 + lam * .16) * mix(1., .95, uFill * (1. - lam));
-					paper = mix(paper, mix(paper, uTintL, .3 + lam * .06), uTintAmt);
+					paper = mix(paper, mix(paper, uTintL, .12 + lam * .04), uTintAmt);
 					vec3 ink = mix(uInkL, uTintL, uTintAmt);
 					vec3 lc = mix(paper, ink, clamp(lines * (.62 + .38 * lam) * uLine * (1.05 - fog * .75) * pulse, 0., .95));
 					lc = mix(lc, uInkL, clamp(pow(1. - abs(dot(N, V)), 3.) * uRim * .9, 0., .6));
@@ -725,8 +725,8 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 	}
 
 	// acacias: a handful of shapes, many instances
-	// the one bit of colour in the landscape: acacia green, bright lines by night, deep olive ink by day
-	const treeMat = contourMaterial({ density: 7, rim: 0.55, near: 50, far: 260, tint: '#9fd068', tintL: '#3d7a1c' });
+	// the one bit of colour in the landscape: just a hint of sage on the acacias, by night and by day
+	const treeMat = contourMaterial({ density: 7, rim: 0.55, near: 50, far: 260, tint: '#b9c4a2', tintL: '#56604a' });
 	const variants = Array.from({ length: 7 }, () => acaciaGeometry(random));
 	const placements = variants.map(() => []);
 	const tryTree = (x, z, s) => {
