@@ -12,6 +12,34 @@ export interface Data {
 	attendees: Attendee[];
 	accommodationOptions: AccommodationOption[];
 	accommodationBookings: AccommodationBooking[];
+	/** Emails waiting to hear the next date. */
+	alerts?: string[];
+	/** What people remember about chapters with no record, keyed by roman numeral. */
+	memories?: Record<string, { text: string; at: string }[]>;
+	holds?: PassHold[];
+	orders?: MerchOrder[];
+}
+
+export interface PassHold {
+	code: string;
+	passId: string;
+	passName: string;
+	plan: 'once' | 'family';
+	qty: number;
+	price: number;
+	name: string;
+	email: string;
+	status: 'held' | 'released';
+	at: string;
+}
+
+export interface MerchOrder {
+	code: string;
+	lines: { id: string; name: string; size: string | null; price: number; qty: number }[];
+	total: number;
+	name: string;
+	email: string;
+	at: string;
 }
 
 const file = resolve(process.env.ECLIPSE_DATA_FILE || 'data/db.json');
