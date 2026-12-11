@@ -117,12 +117,18 @@ if (localStorage.getItem(SOUND_KEY) === 'on') {
 	addEventListener('keydown', resume);
 } else if (localStorage.getItem(SOUND_KEY) === 'off') soundAsk.hidden = true;
 
+// scroll is shared evenly between the legs of the road (not to scale), then mapped to the real stop positions
+function roadAt(u, at) {
+	const n = at.length - 1;
+	const seg = Math.min(n - 1, Math.floor(u * n));
+	return at[seg] + (at[seg + 1] - at[seg]) * (u * n - seg);
+}
 function onScroll() {
 	if (!journeyEl) return;
 	const max = journeyEl.offsetHeight - innerHeight;
 	const tail = journeyEl.querySelector('.end-space').offsetHeight;
 	const drive = Math.max(1, max - tail);
-	const p = Math.min(1, Math.max(0, scrollY / drive));
+	const p = roadAt(Math.min(1, Math.max(0, scrollY / drive)), S.STOPS.map((s) => s.at));
 	const e = Math.min(1, Math.max(0, (scrollY - drive) / Math.max(1, tail)));
 	world?.setProgress(p);
 	world?.setEnd(e);
@@ -296,13 +302,13 @@ const views = {
 		return {
 			key: 'home',
 			html: `${nav('home')}
-			<section class="journey" style="height:${S.STOPS.length * 120 + 100 + 120}svh">
+			<section class="journey">
 				<header class="hero-copy">
 					<h1 class="mega">Eclipse</h1>
 					<p class="coords">Lake Langano<br />30 Dec 2026 to 2 Jan 2027</p>
 					<p class="hero-line">Techno and Afro tech on the edge of the Rift. Scroll to take the bus down.</p>
 				</header>
-				${S.STOPS.map((st, i) => `<article class="chap" style="top:calc(${st.at} * (100% - 220svh) + ${i === 0 ? 95 : 30}svh)">
+				${S.STOPS.map((st, i) => `<article class="chap" style="top:calc(${(i / (S.STOPS.length - 1)).toFixed(4)} * (var(--drive) - 65svh) + 95svh)">
 					<p class="chap-at">${esc(st.name)}</p>
 					<h2>${copy[st.id][0]}</h2>
 					<p>${copy[st.id][1]}</p>

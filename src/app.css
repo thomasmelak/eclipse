@@ -14,6 +14,7 @@
 	color-scheme: dark;
 }
 * { box-sizing: border-box; }
+html, body { overflow-x: hidden; overflow-x: clip; overscroll-behavior-x: none; max-width: 100%; }
 html, body { margin: 0; background: var(--ink); color: var(--bone); font: 400 17px/1.5 var(--body); -webkit-font-smoothing: antialiased; }
 a { color: inherit; }
 h1, h2, h3 { font-family: var(--display); font-weight: 400; line-height: 1.1; margin: 0 0 .5em; letter-spacing: -.02em; text-wrap: balance; }
@@ -200,7 +201,7 @@ summary { cursor: pointer; color: var(--lime); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 /* ---------- journey direction: contour world behind everything */
-.world { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; z-index: 0; }
+.world { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; }
 .labels { position: fixed; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
 .jl { position: absolute; left: 0; top: 0; translate: -50% -100%; display: grid; justify-items: center; gap: 2px; font: 300 12px/1.3 var(--display); letter-spacing: .14em; color: var(--bone); white-space: nowrap; transition: opacity .3s; }
 .jl::after { content: ''; width: 1px; height: 28px; background: linear-gradient(var(--bone), transparent); margin-top: 6px; }
@@ -302,7 +303,7 @@ body[data-view='home'] .labels { opacity: clamp(0, calc((var(--p, 0) - .012) * 4
 .mini-ledger b { font: 300 20px var(--display); letter-spacing: .06em; }
 .mini-ledger em { font-style: normal; color: var(--mute); font-size: 15px; }
 .mini-ledger .now b, .mini-ledger .now em { color: var(--magenta); }
-.marquee { overflow: hidden; mask: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); -webkit-mask: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
+.marquee { overflow: hidden; contain: paint; mask: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); -webkit-mask: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
 .marquee ul { list-style: none; margin: 0; padding: 0; display: flex; gap: 14px; width: max-content; animation: marquee 48s linear infinite; }
 .marquee:hover ul { animation-play-state: paused; }
 .marquee li { display: grid; grid-template-columns: 40px auto; column-gap: 12px; align-items: center; padding: 14px 20px 14px 14px; border: 1px solid rgba(var(--bone-rgb), .16); border-radius: 999px; white-space: nowrap; }
@@ -409,6 +410,10 @@ body[data-view='home'] .labels { opacity: clamp(0, calc((var(--p, 0) - .012) * 4
 .bag .field { color: var(--bone); }
 @media (prefers-reduced-motion: reduce) { .marquee ul { animation: none; flex-wrap: wrap; width: auto; } }
 .end-space { height: 120svh; }
+/* the drive is not to scale: every leg of the road gets the same short scroll, shorter still on phones */
+.journey { --drive: 330svh; height: calc(var(--drive) + 100svh + 120svh); }
+@media (max-width: 760px) { .journey { --drive: 230svh; height: calc(var(--drive) + 100svh + 90svh); } .end-space { height: 90svh; } }
+
 .next-cue { position: fixed; left: 50%; bottom: 28px; z-index: 5; translate: -50% 0; display: grid; justify-items: center; gap: 8px; padding: 12px 20px 10px; border: 1px solid rgba(var(--bone-rgb), .3); border-radius: 999px; background: rgba(var(--ink-rgb), .55); backdrop-filter: blur(10px); color: var(--bone); font: 400 13px var(--display); letter-spacing: .08em; cursor: pointer; opacity: 0; pointer-events: none; transition: opacity .5s; }
 .next-cue span { width: 1px; height: 18px; background: linear-gradient(var(--bone), transparent); animation: drip 1.6s ease-in-out infinite; }
 body.at-end .next-cue { opacity: 1; pointer-events: auto; }
