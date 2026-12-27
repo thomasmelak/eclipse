@@ -9,7 +9,7 @@ import { wordPoints } from './word.js';
 /** A scene that is one full-screen shader. */
 function painted(G, fs, extra = () => ({})) {
 	const prog = G.program(QUAD, COMMON + fs);
-	return { draw(u, target, f) { target.bind(); prog.use(u, extra(u, f)); G.quad(); } };
+	return { draw(u, target, f, dt) { target.bind(); prog.use(u, extra(u, f, dt)); G.quad(); } };
 }
 
 // ------------------------------------------------------------------ 1. the eclipse over Langano, seen from the camp
@@ -304,7 +304,7 @@ function rift(G) {
 
 // ------------------------------------------------------------------ 3. tibeb: the woven borders of Ethiopian cloth, turning around the moon
 const WEAVE = `
-uniform float uTurns[16];
+uniform float uTurns[16], uSash;
 const float TH = 11.; // threads across one motif
 float ease(float x){ return 1. - pow(1. - clamp(x * 2.6, 0., 1.), 4.); }
 // Woven motifs on an 11 by 11 count. x is the cloth, y is which yarn: 0 ground, 1 light, 2 accent
@@ -369,9 +369,10 @@ vec3 clothAt(vec2 q, float R){
 	float light = (.28 + 1.15 * exp(-x * .42)) * (.42 + .4 * uHit + .45 * uLoud + .8 * uDrop) * smoothstep(0., .14, x) * smoothstep(7.5, 3., x);
 	return cloth * light;
 }
-// a sash across the cloth, with the name in it. sp is measured from its middle, hh is half its height without the borders
-vec3 sashAt(vec2 sp, float hh, float asp){
-	float thp = hh * 2. / 46., edge = abs(sp.y) - hh;
+// a sash across the cloth, with the name in it. sp is measured from its middle, hh is half its height without the borders,
+// and wide is how much of that is open right now
+vec3 sashAt(vec2 sp, float hh, float wide, float asp){
+	float thp = hh * 2. / 46., edge = abs(sp.y) - wide;
 	vec2 tg = floor(sp / thp), tf = fract(sp / thp) - .5;
 	vec3 band;
 	if (edge > 0.) {
@@ -397,20 +398,20 @@ void main(){
 	vec2 q = p - vec2(0., .07 * uWordOn);
 	float R = .133 * (1. + .10 * uHit + .04 * uLow + .10 * uDrop);
 	vec2 sp = p - vec2(0., -.285);
-	float hh = uWordSize * (uWordBase + .055) + .012, reach = (hh + .034) * smoothstep(0., 1., uWordOn);
-	float px = 1. / uPy, sash = uWordOn > .003 ? smoothstep(reach + px * .5, reach - px * .5, abs(sp.y)) : 0.;
+	float hh = uWordSize * (uWordBase + .055) + .012, on = uWordOn * uSash, wide = hh * on, reach = (wide + .034) * smoothstep(0., .25, on);
+	float px = 1. / uPy, sash = smoothstep(reach + px * .5, reach - px * .5, abs(sp.y)) * min(reach / px, 1.);
 	// threads and motifs have hard edges, so each pixel looks in four places
 	vec2 near[4] = vec2[4](vec2(.125, .375), vec2(-.375, .125), vec2(.375, -.125), vec2(-.125, -.375));
 	vec3 col = vec3(0.);
 	if (sash < 1.) {
 		if (length(q) > R * .97) for (int i = 0; i < 4; i++) col += min(clothAt(q + near[i] * px, R), vec3(4.)) * .25;
 		col = eclipse(col, q, R, 1., .4);
-		if (uWordOn > .003) col *= 1. - .6 * uWordOn * exp(-(abs(sp.y) - hh - .034) * 30.);
+		if (on > .003) col *= 1. - .6 * on * exp(-max(abs(sp.y) - reach, 0.) * 30.);
 	}
 	// the name is woven too
 	if (sash > 0.) {
 		vec3 band = vec3(0.);
-		for (int i = 0; i < 4; i++) band += sashAt(sp + near[i] * px, hh, asp) * .25;
+		for (int i = 0; i < 4; i++) band += sashAt(sp + near[i] * px, hh, wide, asp) * .25;
 		col = mix(col, band, sash);
 	}
 	o = vec4(col, hold);
@@ -626,9 +627,19 @@ function embers(G) {
 	};
 }
 
+/** An empty sash has no place in a breakdown: it folds shut once its name has been pulled out, and springs open on the drop. */
+function weave(G) {
+	let sash = null;
+	return painted(G, WEAVE, (u, f, dt) => {
+		const goal = f.rise > 0 || f.brk > (sash > 0.5 ? 0.6 : 0.4) ? 0 : 1;
+		sash = sash === null ? goal : sash + (goal - sash) * (1 - Math.exp(-dt * Math.max(f.play, f.drop) * (goal ? 14 : 3.5)));
+		return { uTurns: f.turns, uSash: sash < 0.004 ? 0 : sash };
+	});
+}
+
 export const SCENES = [
 	{ id: 'totality', name: 'Totality', line: 'The eclipse over the lake, from camp', make(G) { const shore = G.picture(drawShore(G.small ? 1024 : 2048)); return painted(G, TOTALITY, () => ({ uShore: shore })); } },
 	{ id: 'rift', name: 'Rift', line: 'Flying down the valley, hills made of sound', make: rift },
-	{ id: 'weave', name: 'Weave', line: 'Tibeb cloth, every ring stepping to its own sound', make: (G) => painted(G, WEAVE, (u, f) => ({ uTurns: f.turns })) },
+	{ id: 'weave', name: 'Weave', line: 'Tibeb cloth, every ring stepping to its own sound', make: weave },
 	{ id: 'embers', name: 'Embers', line: 'Sparks that build the van, the acacia, the sun', needs: 'float', make: embers }
 ];
