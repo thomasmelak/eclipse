@@ -16,7 +16,7 @@ function painted(G, fs, extra = () => ({})) {
 const TOTALITY = `
 uniform sampler2D uShore;
 const float H = -.2;
-float R(){ return .185 * (1. + .035 * uKick * uLow + .05 * uDrop); }
+float R(){ return .182 * (1. + .075 * uHit + .035 * uLow + .05 * uDrop); }
 vec2 C(){ return vec2(0., .135 + .05 * uWordOn); }
 float ridge(float x){ return .012 + .055 * fbm(vec3(x * 2.1 + 3., 1.7, 0.)) * smoothstep(.02, .9, abs(x) + .25) + .008 * noise(vec3(x * 19., 0., 0.)); }
 vec3 sky(vec2 p, float detail){
@@ -27,15 +27,15 @@ vec3 sky(vec2 p, float detail){
 	// the site's contour rings, carrying the last few seconds of sound outward
 	float x = max(d - r, 0.);
 	float a = abs(atan(q.x, q.y)) / PI;
-	float wob = (past(.04 + .75 * a, min(x * .8, .95)) - .2) * .85;
+	float wob = (past(.04 + .75 * a, min(x * .8, .95)) - .2) * 1.15;
 	float f = x * 30. - uFlow * .5 + wob * smoothstep(.0, .12, x);
 	float line = lineAt(f, detail > .5 ? fwidth(f) : 40. / uPy, 1.1);
-	col += mix(uGlow, uLine, .45) * line * (.10 + .22 * uLevel + .2 * uKick * uLow) * smoothstep(1.15, .1, x) * smoothstep(0., .05, x);
+	col += mix(uGlow, uLine, .45) * line * (.08 + .16 * uLoud + .30 * uHit) * smoothstep(1.15, .1, x) * smoothstep(0., .05, x);
 	// a few stars, the way they come out at totality
 	vec2 g = p * 95., gi = floor(g);
 	float st = h21(gi);
 	vec2 at = vec2(h21(gi + 3.1), h21(gi + 8.7)) * .6 + .2;
-	col += uLine * step(.982, st) * exp(-dot(g - gi - at, g - gi - at) * 90.) * (.5 + .4 * sin(uTime * 2. + st * 900.)) * smoothstep(.12, .5, x) * detail;
+	col += uLine * step(.982, st) * exp(-dot(g - gi - at, g - gi - at) * 90.) * (.25 + .25 * sin(uTime * 2. + st * 900.) + 1.6 * uHigh * step(.5, fract(st * 77. + uBeat * .5))) * smoothstep(.12, .5, x) * detail;
 	col = col * behind(q, r) + eclipse(q, r, detail);
 	// the far shore
 	float m = H + ridge(p.x);
@@ -55,13 +55,13 @@ vec3 letters(vec2 p, float soft){
 	// the corona catches the edges that face it
 	float edge = clamp(w.x - standing(p + normalize(to) * .0055, H - .004).x, 0., 1.);
 	vec3 face = mix(uHot * .55, mix(uGlow, uLine, smoothstep(.05, .5, up)), clamp(.30 + near * 1.5, 0., 1.));
-	face *= .8 + .55 * uKick * uLow + .25 * uLevel;
+	face *= .8 + .55 * uHit + .25 * uLevel;
 	// the sky's contour rings run on across the letters
 	float x = length(to) - R();
 	face *= .72 + .5 * lineAt(x * 30. - uFlow * .5, 30. / uPy, 1.2);
 	// wet at the waterline, where the light gathers
-	face = mix(face, uLine * (.8 + .8 * uKick * uLow), .75 * exp(-(p.y - H) * 70.));
-	return (face + uLine * edge * (.9 + 1.2 * uKick * uLow + 2. * uDrop)) * w.x + mix(uHot, uGlow, .5) * w.y * (.12 + .4 * near + .4 * uKick * uLow) * soft;
+	face = mix(face, uLine * (.8 + .8 * uHit), .75 * exp(-(p.y - H) * 70.));
+	return (face + uLine * edge * (.9 + 1.2 * uHit + 2. * uDrop)) * w.x + mix(uHot, uGlow, .5) * w.y * (.12 + .4 * near + .4 * uHit) * soft;
 }
 void main(){
 	float asp = uRes.x / uRes.y;
@@ -77,13 +77,10 @@ void main(){
 		// chop, plus rings that leave the far shore on every beat
 		float lz = log(z);
 		vec2 wv = vec2(noise(vec3(p.x * 5. / (.4 + dy * 3.), lz * 13. + uFlow * .5, uFlow * .45)), noise(vec3(p.x * 9. / (.4 + dy * 3.) + 9., lz * 24. - uFlow * .4, uFlow * .6))) - .5;
-		float ring = 0., src = length(vec2(X, (z - 3.2) * 1.0));
-		for (int i = 0; i < 4; i++) {
-			float age = fract(uBeat) + float(i), rad = age * .95;
-			ring += sin((src - rad) * 17.) * exp(-pow((src - rad) * 3.4, 2.)) * exp(-age * .75);
-		}
-		ring *= uLow * (1. - uBreak);
-		vec2 off = wv * vec2(.10, .16) * (.35 + dy * 2.2) * (1. + 1.2 * uMid) + vec2(0., ring * .05);
+		// the bass itself, spreading over the water: what is far from the middle was heard a moment ago
+		float src = length(vec2(X, z - 3.2)), age = src * .085;
+		float ring = (past(.05, age) - past(.05, age + .012) + (past(.3, age) - past(.3, age + .012)) * .6) * 1.5 * exp(-src * .22);
+		vec2 off = wv * vec2(.10, .16) * (.35 + dy * 2.2) * (.75 + 1.5 * uMid + .8 * uHit) + vec2(0., ring * .07);
 		vec2 rp = vec2(p.x + off.x, H + dy * 1.05 + off.y * .9 + .002);
 		float fres = mix(.85, .34, smoothstep(0., .34, dy));
 		vec3 ref = sky(rp, 0.);
@@ -102,7 +99,7 @@ void main(){
 	// the bank we are standing on: acacias and tents, edged by the light
 	float sx = (vUv.x - .5) * asp;
 	vec2 suv = vec2((sx + asp * .5) * .5, vUv.y), suv2 = vec2(1. - (asp * .5 - sx) * .5, vUv.y);
-	float sway = (noise(vec3(suv.x * 9., suv.y * 5., uTime * .5)) - .5) * .0035 * smoothstep(.1, .7, suv.y) * (1. + uLow * uKick);
+	float sway = (noise(vec3(suv.x * 9., suv.y * 5., uTime * .5)) - .5) * .0035 * smoothstep(.1, .7, suv.y) * (.8 + 2.2 * uMid + 1.6 * uHit);
 	// each half of the picture is pinned to its own edge of the screen, whatever the screen's shape
 	float tuck = max(0., 1. - asp) * .16; // on a phone the trees step back so they don't cover the sun
 	suv.x = min(suv.x + sway + tuck, .5);
@@ -113,8 +110,8 @@ void main(){
 	vec2 toward = to * vec2(.5, 1.) * px * 2.2;
 	float edge = clamp(max(textureLod(uShore, suv, 1.).r, textureLod(uShore, suv2, 1.).r) - max(textureLod(uShore, suv + toward, 2.).r, textureLod(uShore, suv2 + toward, 2.).r), 0., 1.);
 	float dl = length(C() - p);
-	vec3 land = uDeep * .28 + uGlow * edge * edge * (.35 + .75 * uKick * uLow + 1.5 * uDrop) * exp(-dl * 1.6) * 1.3;
-	land += mix(uHot, uGlow, .62) * sh.g * (.75 + .25 * noise(vec3(uTime * 2.2, suv.x * 30., 0.)) + .5 * uKick * uMid) * 1.25;
+	vec3 land = uDeep * .28 + uGlow * edge * edge * (.35 + .75 * uHit + 1.5 * uDrop) * exp(-dl * 1.6) * 1.3;
+	land += mix(uHot, uGlow, .62) * sh.g * (.75 + .25 * noise(vec3(uTime * 2.2, suv.x * 30., 0.)) + .9 * uHit * uMid) * 1.25;
 	col = mix(col, land, sh.r);
 	o = vec4(col, 1.);
 }`;
@@ -126,13 +123,13 @@ void main(){
 	vec2 p = (vUv - .5) * vec2(asp, 1.) * uZoom;
 	float H = -.06;
 	vec2 c = vec2(0., .10 + .05 * uWordOn);
-	float r = .21 * (1. + .03 * uKick * uLow + .05 * uDrop);
+	float r = .206 * (1. + .07 * uHit + .035 * uLow + .05 * uDrop);
 	vec2 q = p - c;
 	float d = length(q), x = max(d - r, 0.);
 	vec3 col = mix(uDeep * 1.6, uDeep * .5, smoothstep(H, .5, p.y));
 	col += mix(uHot, uGlow, .4) * .26 * exp(-abs(p.y - H) * 7.) * exp(-p.x * p.x * .9) * (.7 + .7 * uLevel);
-	float f = x * 26. - uFlow * .5;
-	col += mix(uGlow, uLine, .4) * lineAt(f, 26. / uPy, 1.) * (.07 + .16 * uLevel) * smoothstep(1., .1, x) * smoothstep(0., .04, x);
+	float f = x * 26. - uFlow * .5 + (past(.04 + .75 * abs(atan(q.x, q.y)) / PI, min(x * .8, .95)) - .2) * 1.1 * smoothstep(0., .12, x);
+	col += mix(uGlow, uLine, .4) * lineAt(f, fwidth(f), 1.) * (.06 + .14 * uLoud + .16 * uHit) * smoothstep(1., .1, x) * smoothstep(0., .04, x);
 	col = col * behind(q, r) + eclipse(q, r, 1.);
 	o = vec4(col, 1.);
 }`;
@@ -151,8 +148,8 @@ void main(){
 	float e = past(.03 + .7 * along, clamp(up / uWordSize, 0., 1.) * .35);
 	float cut = .16 + .84 * lineAt(up * 70. - uFlow * .8 + e * 2.4, 70. / uPy, uPy / 125.);
 	vec3 ink = mix(mix(uGlow, uLine, smoothstep(0., .5, up / uWordSize)), uHot, smoothstep(.35, .95, e) * .55);
-	vec3 col = ink * w.x * cut * (.75 + .5 * e + .6 * uKick * uLow);
-	col += mix(uHot, uGlow, .5) * w.y * (.10 + .3 * uKick * uLow);
+	vec3 col = ink * w.x * cut * (.75 + .5 * e + .6 * uHit);
+	col += mix(uHot, uGlow, .5) * w.y * (.10 + .3 * uHit);
 	// its foot stands in the haze of the valley
 	float mist = smoothstep(0., .05, up);
 	o = vec4(col, clamp(w.x + w.y * .75, 0., 1.)) * mix(.35, 1., mist);
@@ -182,13 +179,15 @@ void main(){
 	float e = past(bin, age * .97);
 	float rise = smoothstep(shore, shore + 6.5, ax);
 	float bank = smoothstep(shore, shore + .8, ax);
-	float h = rise * (land(vec2(x, wz)) * 6.2 + .3) + bank * (.12 + e * e * 1.9 * (1. - .35 * rise));
+	float h = rise * (land(vec2(x, wz)) * 6.2 + .3) + bank * (.10 + e * e * 2.1 * (1. - .35 * rise));
+	// the ground close by jumps with the sound now, the hills further off with what came before
+	h += bank * (.16 * uHit + 1.1 * pow(spec(bin), 1.5)) * exp(-z * .16) * (.5 + rise);
 	h -= (1. - bank) * .25;
 	vW = vec3(x, h, wz);
 	vHeat = e * bank;
 	vFar = z / LEN;
-	float asp = uRes.x / uRes.y, foc = .86;
-	float cam = 1.25 + .06 * sin(uTime * .5);
+	float asp = uRes.x / uRes.y, foc = .86 * (1. + .035 * uHit);
+	float cam = 1.25 + .06 * sin(uTime * .5) + .07 * uHit;
 	float roll = sin(uTime * .23) * .035;
 	vec2 s = vec2(x - mid * .25, h - cam) * foc;
 	s = mat2(cos(roll), sin(roll), -sin(roll), cos(roll)) * s;
@@ -213,10 +212,10 @@ void main(){
 		float line = lineAt(f, fwidth(f), 1.1) * smoothstep(.9, .25, fwidth(f));
 		vec2 p = (gl_FragCoord.xy / uRes - .5) * vec2(uRes.x / uRes.y, 1.) * uZoom;
 		float path = exp(-pow(p.x / (.09 + .22 * (.0 - p.y)), 2.));
-		col = uDeep * .7 + mix(uGlow, uLine, .25) * path * (.12 + line * (.9 + 1.1 * uKick * uLow)) + uLine * line * .07;
+		col = uDeep * .7 + mix(uGlow, uLine, .25) * path * (.12 + line * (.9 + 1.1 * uHit)) + uLine * line * .07;
 		// the name, broken up in the water at its foot
 		vec2 m = vec2(p.x + (wv - .6) * .012, foot() + (foot() - p.y) * .8);
-		if (m.y > foot()) { vec2 w = standing(m, foot()); col += (mix(uGlow, uLine, .3) * w.x * (.25 + .5 * line) + uGlow * w.y * .12) * exp(-(m.y - foot()) * 7.) * (.7 + .5 * uKick * uLow); }
+		if (m.y > foot()) { vec2 w = standing(m, foot()); col += (mix(uGlow, uLine, .3) * w.x * (.25 + .5 * line) + uGlow * w.y * .12) * exp(-(m.y - foot()) * 7.) * (.7 + .5 * uHit); }
 	} else {
 		float f = h * 5.5;
 		float w = max(hw * 5.5, 1e-4);
@@ -226,7 +225,7 @@ void main(){
 		float back = pow(max(dot(n, normalize(vec3(-vW.x * .12, .35, 1.))), 0.), 2.);
 		vec3 ink = mix(uLine, mix(uGlow, uHot, smoothstep(.55, 1., vHeat)), smoothstep(.12, .62, vHeat));
 		col = uDeep * (.45 + .5 * n.y) + mix(uHot, uGlow, .5) * back * .035;
-		col += ink * lines * (.34 + .5 * vHeat + vHeat * vHeat * 1.4) * (.75 + .5 * uKick * uLow);
+		col += ink * lines * (.34 + .5 * vHeat + vHeat * vHeat * 1.4) * (.75 + .5 * uHit);
 		col += mix(uHot, uGlow, .4) * vHeat * vHeat * .16;
 	}
 	vec3 haze = uDeep * 1.4 + mix(uHot, uGlow, .4) * .13 * (.7 + .7 * uLevel);
@@ -300,8 +299,8 @@ float motif(int k, vec2 g){
 	return a.y < .5 ? 2. : a.y > 3.5 ? 1. : 0.;                                                 // stripes
 }
 vec3 yarn(float y, float id, float s, float hit){
-	vec3 light = uLine * (.30 + .62 * s + .85 * hit);
-	vec3 accent = mix(uGlow, uHot, step(.5, fract(id * .5))) * (.55 + .95 * s + 1.2 * hit);
+	vec3 light = uLine * (.24 + .78 * s + .85 * hit);
+	vec3 accent = mix(uGlow, uHot, step(.5, fract(id * .5))) * (.42 + 1.15 * s + 1.2 * hit);
 	return y < .5 ? uDeep * .9 + uGlow * .012 : y < 1.5 ? light : accent;
 }
 void main(){
@@ -309,26 +308,28 @@ void main(){
 	vec2 p = (vUv - .5) * vec2(asp, 1.) * uZoom;
 	vec2 c = vec2(0., .07 * uWordOn);
 	vec2 q = p - c;
-	float R = .135 * (1. + .05 * uKick * uLow + .06 * uDrop);
+	float R = .133 * (1. + .085 * uHit + .03 * uLow + .06 * uDrop);
 	float d = length(q);
 	float ang = atan(q.y, q.x) / (2. * PI) + .5;
 	const float N = 28., W = 2. * PI / N;
 	float l = log(max(d, 1e-4) / R) / W;
-	float t = l - uFlow * .22 + .25 * past(.05, min(l * .045, .9)) * smoothstep(0., 2., l);
+	// the cloth swells outward with every sound, like a skin
+	float t = l - uFlow * .22 + (.42 * past(.05, min(l * .02, .9)) + .30 * past(.35, min(l * .02, .9)) + .16 * uHit * exp(-l * .1)) * smoothstep(0., 2., l);
 	float id = floor(t), v = fract(t);
 	float k = mod(id, 7.);
 	// every ring steps round in its own time: straight, half, three against two, three against four
 	float rate = k < 1. ? 1. : k < 2. ? .5 : k < 3. ? .75 : k < 4. ? 1. : k < 5. ? 1.5 : k < 6. ? .5 : .75;
 	float b = uBeat * rate;
 	float turn = (floor(b) + ease(fract(b))) * (mod(id, 2.) < 1. ? 1. : -1.);
-	float cx = ang * N + turn * .5;
+	float cx = ang * N + turn * .5 + (mod(id, 2.) < 1. ? .22 : -.22) * uMid;
 	float cell = mod(floor(cx), N);
 	vec2 th = vec2(fract(cx), v) * TH;
 	vec2 g = floor(th) - 5.;
 	float s = spec(.03 + .8 * fract(id * .1371 + .02));
 	// a sequencer runs round each ring and lights the motif it lands on
 	float seq = mod(floor(uBeat * 4.) * (mod(id, 2.) < 1. ? 1. : -1.) + floor(id * 5.), N);
-	float hit = step(mod(cell - seq, 7.), .5) * (1. - fract(uBeat * 4.)) * smoothstep(.15, .6, s + uLevel * .4);
+	float hit = step(mod(cell - seq, 7.), .5) * (1. - fract(uBeat * 4.)) * smoothstep(.15, .6, s + uLoud * .4);
+	hit = max(hit, step(.9 - .12 * uHigh, h21(vec2(cell + floor(uBeat * 4.) * 7., id))) * uHigh * 1.1); // hats pick out motifs at random
 	float y = motif(int(k), g);
 	float px = d * W * uPy / TH; // pixels per thread
 	vec3 cloth = yarn(y, id, s, hit);
@@ -339,9 +340,9 @@ void main(){
 	cloth *= mix(.8, .38 + .75 * tw, smoothstep(2.5, 7., px));
 	// a plain band and a gold cord between the borders
 	float gap = smoothstep(.06, .03, min(v, 1. - v));
-	cloth = mix(cloth, mix(uDeep, uGlow, .55 + .4 * uKick * uLow) * .8, gap * .8);
+	cloth = mix(cloth, mix(uDeep, uGlow, .55 + .4 * uHit) * .8, gap * .8);
 	float x = max(d - R, 0.) / R;
-	float light = (.28 + 1.15 * exp(-x * .42)) * (.8 + .35 * uKick * uLow) * smoothstep(0., .14, x) * smoothstep(7.5, 3., x);
+	float light = (.28 + 1.15 * exp(-x * .42)) * (.68 + .3 * uHit + .25 * uLoud) * smoothstep(0., .14, x) * smoothstep(7.5, 3., x);
 	vec3 col = cloth * light * (1. - .55 * uBreak * smoothstep(.5, 3., x));
 	col = col * behind(q, R) + eclipse(q, R, 1.) * mix(1., .4, smoothstep(.0, .6, x)) * .9;
 	// the name is woven too: a sash laid across the cloth
@@ -366,7 +367,7 @@ void main(){
 				float w = word((tg + .5) * thp - vec2(floor(slip / thp) * thp, 0.)).x;
 				// the shuttle runs through on the beat and lights the threads it passes
 				float shuttle = exp(-abs(sp.x / asp - side * (fract(uBeat * .5 + own * .12) - .5) * 1.3) * 16.);
-				vec3 lit = mix(uGlow, uLine, .6 + .4 * uKick * uLow) * (.72 + .3 * uKick * uLow + 1.1 * shuttle * uLevel);
+				vec3 lit = mix(uGlow, uLine, .6 + .4 * uHit) * (.72 + .3 * uHit + 1.1 * shuttle * uLevel);
 				band = w > .45 ? lit : mix(uDeep, uHot, .07) * (.9 + 1.4 * shuttle * uLevel * step(.6, own));
 			}
 			float o2 = mod(tg.x + tg.y + 4000., 2.);
@@ -381,7 +382,7 @@ void main(){
 
 // ------------------------------------------------------------------ 4. embers: sparks from the fire that gather into the things we came with
 const EMBER_CURL = COMMON.replace('out vec4 o;', 'layout(location=0) out vec4 oPos; layout(location=1) out vec4 oVel;') + `
-uniform sampler2D uPos, uVel, uFrom, uTo, uWordPts; uniform float uDt, uMorph, uYaw, uYawTo, uHit, uCount;
+uniform sampler2D uPos, uVel, uFrom, uTo, uWordPts; uniform float uDt, uMorph, uYaw, uYawTo, uThrow;
 vec3 curl(vec3 p){
 	const float e = .15;
 	float a = noise(p + vec3(0., e, 0.)) - noise(p - vec3(0., e, 0.)), b = noise(p + vec3(0., 0., e) + 31.) - noise(p - vec3(0., 0., e) + 31.);
@@ -407,8 +408,11 @@ void main(){
 	float flat_ = mix(A.w, B.w, step(.5, mine)) < .5 ? 1. : 0.;
 	float ang = abs(atan(T.x, T.y)) / PI, rad = length(T.xy);
 	float s = spec(.03 + .8 * ang);
-	T.xy *= 1. + flat_ * ((s - .25) * .55 * smoothstep(.30, .42, rad) + .05 * uKick * uLow);
-	T.y += (1. - flat_) * .03 * uKick * uLow * step(-.2, T.y);
+	T.xy *= 1. + flat_ * ((s - .25) * 1.15 * smoothstep(.29, .40, rad) + .10 * uHit);
+	// solid things bounce: the van on its springs, the acacia in its crown
+	T *= 1. + (1. - flat_) * .06 * uHit;
+	T.y += (1. - flat_) * .05 * uHit * smoothstep(-.3, .2, T.y);
+	T += (1. - flat_) * (vec3(r1, r2, fract(r1 * 7.)) - .5) * .09 * spec(.05 + .8 * r2);
 	T.y += .10 + .06 * uWordOn;
 	T *= 1. - .10 * uWordOn * (1. - flat_ * .5);
 	bool letter = r2 < .42 * step(.02, uWordOn);
@@ -416,7 +420,8 @@ void main(){
 	hold *= smoothstep(0., .25, abs(mine - .5)) * .85 + .15;
 	if (letter) {
 		vec2 w = texelFetch(uWordPts, at, 0).xy;
-		T = vec3(w * uWordSize - vec2(0., .305), 0.);
+		float tall = 1. + (spec(.05 + .7 * clamp(w.x / max(uWordWide, .1) + .5, 0., 1.)) - .3) * .4 + .08 * uHit;
+		T = vec3(w.x, (w.y + uWordBase) * tall - uWordBase, 0.) * uWordSize - vec3(0., .305, 0.);
 		// fire crosses the name whenever the sparks let go: in a breakdown, and as they change shape
 		float along = clamp(w.x / max(uWordWide, .1) + .5 + (noise(vec3(w * 7., 3.)) - .5) * .5, 0., 1.);
 		float burn = smoothstep(along * .7, along * .7 + .3, uApart);
@@ -429,15 +434,15 @@ void main(){
 	}
 	float loose = step(.93, r2) * (letter ? 0. : 1.); // a few never settle
 	vec3 pos = P.xyz, vel = V.xyz;
-	vec3 acc = (T - pos) * 70. * hold * (1. - loose);
-	acc += curl(pos * 2.3 + vec3(0., -uTime * .12, uTime * .07)) * (.12 + (letter ? 0. : .08 + .5 * uMid) + 3. * (1. - hold) + 2.6 * loose);
+	vec3 acc = (T - pos) * 110. * hold * (1. - loose);
+	acc += curl(pos * 2.3 + vec3(0., -uTime * .12, uTime * .07)) * (.12 + (letter ? 0. : .08 + 1.1 * uMid) + 3. * (1. - hold) + 2.6 * loose);
 	acc.y += (1. - hold * (1. - loose)) * (.35 + .5 * r1) * (letter ? 1.8 : 1.);
 	acc -= (pos - vec3(0., .05, 0.)) * vec3(.9, .55, .9) * (1. - hold) * (1. - loose); // adrift, but still around the fire
-	float drag = mix(1.3, 10., hold * (1. - loose));
+	float drag = mix(1.3, 12., hold * (1. - loose));
 	vel += acc * uDt;
 	// each kick throws some of them off
 	vec3 out_ = normalize(vec3(pos.xy - vec2(0., .1), pos.z + (r1 - .5) * .4) + 1e-4);
-	vel += out_ * uHit * (letter ? .35 : 1.) * (pow(r1, 5.) * 3.2 + .05) * (r2 < .5 ? 1. : .3);
+	vel += out_ * uThrow * (letter ? .35 : 1.) * (pow(r1, 5.) * 3.2 + .05) * (r2 < .5 ? 1. : .3);
 	vel *= exp(-drag * uDt);
 	pos += vel * uDt;
 	// sparks that drift off come back up from the fire
@@ -457,7 +462,7 @@ void main(){
 	vec2 s = P.xy * persp / uZoom;
 	gl_Position = vec4(s.x * 2. / asp, s.y * 2., 0., 1.);
 	float heat = clamp(V.w * .9, 0., 1.);
-	float size = (.7 + 1.5 * r * r * r) * persp * uRes.y / 620. * (256. / float(uSide)) * (1. + .35 * uKick * uLow);
+	float size = (.7 + 1.5 * r * r * r) * persp * uRes.y / 620. * (256. / float(uSide)) * (.9 + .5 * uHit);
 	gl_PointSize = max(size, 1.);
 	float dim = min(size, 1.); dim *= dim;
 	vec3 c = mix(uGlow, uLine, smoothstep(.55, 1., r2));
@@ -467,7 +472,7 @@ void main(){
 	c = mix(c, mix(mix(uGlow, uLine, .05 + .55 * r2 * r2), uHot, loose * .85), letter);
 	float ash = letter * smoothstep(.72, .98, smoulder(h21(vec2(at) + .5), h21(vec2(at.yx) + 91.5)));
 	float tw = .6 + .4 * sin(uTime * (3. + 9. * r) + r2 * 40.);
-	vCol = c * dim * tw * (letter > .5 ? mix(.55, .4, loose) * (1. - ash) : mix(.12, .66, smoothstep(.93, 1.08, persp))) * (.8 + .5 * uLevel + .6 * uKick * uLow + 1.2 * uDrop);
+	vCol = c * dim * tw * (letter > .5 ? mix(.55, .4, loose) * (1. - ash) : mix(.12, .66, smoothstep(.93, 1.08, persp))) * (.7 + .5 * uLoud + .55 * uHit + 1.2 * uDrop);
 	vSoft = size;
 }`;
 const EMBER_FRAG = `#version 300 es
@@ -479,7 +484,7 @@ void main(){
 	vec3 col = uDeep * mix(1., .35, smoothstep(.1, 1., length(p)));
 	// firelight from below the frame
 	float fl = .8 + .4 * noise(vec3(uTime * 2.6, 0., 0.));
-	col += uHot * .16 * exp(-length((p - vec2(0., -.62)) * vec2(.8, 1.4)) * 3.2) * fl * (1. + uKick * uLow);
+	col += uHot * .16 * exp(-length((p - vec2(0., -.62)) * vec2(.8, 1.4)) * 3.2) * fl * (1. + uHit);
 	o = vec4(col, 1.);
 }`;
 function shapes(side) {
@@ -536,7 +541,7 @@ function embers(G) {
 	// start in place, so the scene is itself from its first frame
 	gl.bindTexture(gl.TEXTURE_2D, a.texs[0]);
 	gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, side, side, gl.RGBA, gl.FLOAT, set.sun);
-	let at = 0, morph = 1, phrase = null, kick = -1, wordCanvas = null, spin = 0;
+	let at = 0, morph = 1, phrase = null, kick = -1, hitWas = 1, wordCanvas = null, spin = 0;
 	return {
 		/** Which shape the sparks are making, for the thumbnails and tests. */
 		show(name) { at = order.indexOf(name); morph = 1; },
@@ -552,13 +557,15 @@ function embers(G) {
 			if (now !== phrase && morph >= 1 && f.brk < 0.3) { phrase = now; at = (at + 1) % order.length; morph = 0; }
 			morph = Math.min(1, morph + dt / 2.6);
 			const from = order[(at + order.length - 1) % order.length], to = order[at];
-			spin += dt * (0.32 + 0.5 * f.level);
+			spin += dt * (0.25 + 0.5 * f.loud + 0.6 * f.hit);
 			const yaw = (n) => (n === 'van' ? 0.25 + 0.75 * Math.sin(spin * 0.7) : spin * 0.8);
-			const hit = f.kickId !== kick && kick >= 0 ? 0.35 + 0.8 * f.low : 0;
+			// every new sound throws some of them, a kick the most
+			const jump = Math.max(0, f.hit - hitWas), toss = jump > 0.12 ? jump * u.uReact * (f.kickId !== kick ? 1.2 : 0.7) : 0;
+			hitWas = f.hit;
 			kick = f.kickId;
 			gl.disable(gl.BLEND);
 			b.bind();
-			sim.use(u, { uPos: a.texs[0], uVel: a.texs[1], uFrom: tex[morph >= 1 ? to : from], uTo: tex[to], uWordPts: letters, uDt: Math.min(dt, 1 / 30), uMorph: morph, uYaw: yaw(morph >= 1 ? to : from), uYawTo: yaw(to), uHit: hit });
+			sim.use(u, { uPos: a.texs[0], uVel: a.texs[1], uFrom: tex[morph >= 1 ? to : from], uTo: tex[to], uWordPts: letters, uDt: Math.min(dt, 1 / 30), uMorph: morph, uYaw: yaw(morph >= 1 ? to : from), uYawTo: yaw(to), uThrow: toss });
 			G.quad();
 			[a, b] = [b, a];
 			target.bind();

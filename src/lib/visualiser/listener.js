@@ -18,13 +18,14 @@ export function createListener() {
 	const spec = new Float32Array(BINS);
 	const raw = new Float32Array(BINS);
 	const hist = new Float32Array(BINS * ROWS);
-	const peaks = new Float32Array(BINS);
+	const peaks = new Float32Array(BINS), floors = new Float32Array(BINS), before = new Float32Array(BINS);
 	const f = {
-		time: 0, flow: 0, dt: 0, live: false, quiet: true, level: 0, low: 0, mid: 0, high: 0,
+		time: 0, flow: 0, dt: 0, live: false, quiet: true, level: 0, loud: 0, hit: 0, low: 0, mid: 0, high: 0,
 		kick: 0, hat: 0, kickId: 0, hatId: 0, beat: 0, bpm: 122, locked: false, brk: 0, drop: 0, dropId: 0,
 		spec, hist, row: 0, rows: 0, rowFrac: 0
 	};
-	const auto = { low: 0, mid: 0, high: 0, level: 0 };
+	const auto = { low: 0, mid: 0, high: 0, level: 0 }, base = { low: 0, mid: 0, high: 0, level: 0 };
+	let fluxTop = 0;
 	let last = 0, rowClock = 0, envClock = 0, envHead = 0, envMax = 0, tempoClock = 0;
 	const env = new Float32Array(ENV_LEN);
 	let novMean = 0, novDev = 0.01, lowPrev = 0, lastKick = -9, lastHat = -9, highPrev = 0, hatMean = 0;
@@ -40,7 +41,9 @@ export function createListener() {
 		rate = ctx.sampleRate;
 		// a new input starts with fresh levels, so a quiet one isn't judged against the last loud one
 		peaks.fill(0);
-		for (const k in auto) auto[k] = 0;
+		floors.fill(0);
+		for (const k in auto) auto[k] = base[k] = 0;
+		fluxTop = 0;
 		analyser = ctx.createAnalyser();
 		analyser.fftSize = 2048;
 		analyser.smoothingTimeConstant = 0; // the smoothing is done here, per band
@@ -98,10 +101,14 @@ export function createListener() {
 		for (let i = i0; i <= i1; i++) s += 10 ** (freq[i] / 10);
 		return Math.sqrt(s);
 	}
-	// each band is measured against its own recent peak, so a quiet laptop mic and a loud booth feed both fill the range
+	// Each band is measured between its own recent quietest and loudest moments. A quiet laptop mic and a loud booth
+	// feed both fill the range, and a heavily limited record, which hardly changes in volume, still moves.
+	const between = (v, floor, top) => 0.2 * (v / top) + 0.8 * Math.max(0, (v - floor) / Math.max(top - floor, 0.3 * top));
+	const sink = (floor, v, dt) => (v < floor || !floor ? v : floor + (v - floor) * (1 - Math.exp(-dt / 5)));
 	function normal(key, v, dt) {
-		auto[key] = Math.max(auto[key] * Math.exp(-dt / 14), v, 0.0008);
-		return clamp((v / auto[key]) * api.sensitivity);
+		auto[key] = Math.max(auto[key] * Math.exp(-dt / 9), v, 0.0008);
+		base[key] = sink(base[key], v, dt);
+		return clamp(between(v, base[key], auto[key]) * api.sensitivity);
 	}
 	const follow = (now, next, up, down, dt) => now + (next - now) * (1 - Math.exp(-dt * (next > now ? up : down)));
 
@@ -145,7 +152,7 @@ export function createListener() {
 		f.dt = dt;
 		f.time += dt;
 		f.live = mode !== 'off';
-		let low = 0, mid = 0, high = 0, level = 0, lowRaw = 0, highRaw = 0;
+		let low = 0, mid = 0, high = 0, level = 0, lowRaw = 0, highRaw = 0, struck = 0;
 		if (analyser) {
 			analyser.getFloatFrequencyData(freq);
 			analyser.getFloatTimeDomainData(wave);
@@ -160,14 +167,21 @@ export function createListener() {
 				mid = normal('mid', energy(250, 2500), dt);
 				high = normal('high', highRaw, dt);
 				level = normal('level', rms, dt);
+				let flux = 0;
 				for (let i = 0; i < BINS; i++) {
 					const a = 40 * 350 ** (i / BINS), b = 40 * 350 ** ((i + 1) / BINS);
 					const v = energy(a, b);
 					peaks[i] = Math.max(peaks[i] * Math.exp(-dt / 10), v, 0.0004);
 					// neighbours share a ceiling, so one loud note does not flatten everything around it
 					const top = Math.max(peaks[i], 0.5 * peaks[Math.max(0, i - 6)], 0.5 * peaks[Math.min(BINS - 1, i + 6)]);
-					raw[i] = clamp((v / top) * api.sensitivity) ** 1.3;
+					floors[i] = sink(floors[i], v, dt);
+					raw[i] = clamp(between(v, Math.min(floors[i], top * 0.8), top) * api.sensitivity) ** 1.2;
+					flux += Math.max(0, raw[i] - before[i] - 0.06);
+					before[i] = follow(before[i], raw[i], 45, 45, dt);
 				}
+				// anything struck, plucked or sung makes the spectrum jump. Measured against the biggest jumps lately
+				fluxTop = Math.max(fluxTop * Math.exp(-dt / 5), flux, 3);
+				struck = clamp((flux / fluxTop) * 1.15) ** 0.8;
 			} else raw.fill(0);
 		} else {
 			f.quiet = true;
@@ -180,6 +194,7 @@ export function createListener() {
 		f.mid = follow(f.mid, mid, 25, 6, dt);
 		f.high = follow(f.high, high, 45, 12, dt);
 		f.level = follow(f.level, level, 8, 2, dt);
+		f.loud = follow(f.loud, level, 28, 7, dt);
 
 		// kicks: a sudden rise in the bass, well above how much the bass has been moving lately
 		const lowDb = Math.log(lowRaw + 1e-4);
@@ -198,6 +213,8 @@ export function createListener() {
 		novMean = follow(novMean, nov, 1.5, 1.5, dt);
 		novDev = follow(novDev, Math.abs(nov - novMean), 1.5, 1.5, dt);
 		f.kick *= Math.exp(-dt * 6.5);
+		// what the picture moves to: the kick when there is one, and every other sound in between
+		f.hit = Math.max(f.hit * Math.exp(-dt * 8), struck * 0.85, f.kick * (0.4 + 0.6 * f.low));
 		f.drop *= Math.exp(-dt * 0.9);
 
 		const hat = f.quiet ? 0 : Math.max(0, high - highPrev);
@@ -225,7 +242,7 @@ export function createListener() {
 		const waiting = !f.quiet && lastKick > 0 && beatsSince > 5;
 		f.brk = waiting ? Math.min(1, f.brk + dt / 5) : follow(f.brk, 0, 3, 3, dt);
 
-		f.flow += dt * (0.35 + 0.9 * f.level + 1.6 * f.kick * f.low);
+		f.flow += dt * (0.25 + 0.9 * f.loud + 2.2 * f.hit);
 
 		rowClock += dt;
 		while (rowClock >= ROW_DT) {

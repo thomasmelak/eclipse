@@ -3,7 +3,8 @@ export const COMMON = `#version 300 es
 precision highp float;
 precision highp sampler2D;
 uniform vec2 uRes;
-uniform float uTime, uFlow, uLow, uMid, uHigh, uLevel, uKick, uBeat, uDrop, uBreak;
+// uHit jumps with every sound that starts, uLoud follows the volume, the rest are slower or one part of the range
+uniform float uTime, uFlow, uLow, uMid, uHigh, uLevel, uLoud, uHit, uReact, uBeat, uDrop, uBreak;
 uniform vec3 uDeep, uLine, uGlow, uHot;
 uniform sampler2D uSpec, uHist, uWord;
 uniform float uZoom, uPy, uHead, uWordOn, uWordSize, uWordBase, uWordWide, uApart;
@@ -22,9 +23,9 @@ float noise(vec3 p){
 }
 float fbm(vec3 p){ float s = 0., a = .5; for (int i = 0; i < 4; i++) { s += a * noise(p); p = p * 2.03 + 7.1; a *= .5; } return s / .9375; }
 
-float spec(float x){ return texture(uSpec, vec2(x, .5)).r; }
+float spec(float x){ return min(texture(uSpec, vec2(x, .5)).r * uReact, 1.3); }
 // what the spectrum was, age 0 (now) to 1 (four seconds ago)
-float past(float x, float age){ return texture(uHist, vec2(x, uHead - age)).r; }
+float past(float x, float age){ return min(texture(uHist, vec2(x, uHead - age)).r * uReact, 1.3); }
 // a crisp line wherever f crosses a whole number; w is how fast f changes per pixel
 float lineAt(float f, float w, float px){ float d = abs(fract(f - .5) - .5) / max(w, 1e-5); return 1. - smoothstep(px * .5, px * .5 + 1., d); }
 
@@ -39,7 +40,12 @@ vec2 word(vec2 q){
 // (out of the lake, off the loom), and a breakdown takes it apart until the drop.
 float gone(){ return 1. - uWordOn * (1. - uApart); }
 // the same name standing on the line y = floor_, sinking below it as it goes; only ask above that line
-vec2 standing(vec2 p, float floor_){ return word(p - vec2(0., floor_ + uWordSize * (uWordBase - gone() * (uWordBase + .5)))); }
+// and each letter stretched by its own part of the spectrum
+vec2 standing(vec2 p, float floor_){
+	float x = p.x / max(uWordWide * uWordSize, .01) + .5;
+	float tall = 1. + (spec(.05 + .7 * clamp(x, 0., 1.)) - .3) * .34 + .06 * uHit;
+	return word(vec2(p.x, floor_ + (p.y - floor_) / tall) - vec2(0., floor_ + uWordSize * (uWordBase - gone() * (uWordBase + .5))));
+}
 
 // everything behind the moon goes dark; multiply a background by this before adding the eclipse
 float behind(vec2 q, float R){ return smoothstep(R - 1.5 / uPy, R + 1.5 / uPy, length(q)); }
@@ -59,18 +65,25 @@ vec3 eclipse(vec2 q, float R, float detail){
 	stream = smoothstep(.34, .74, stream);
 	float fine = noise(vec3(dd * 13., x * .5 - uFlow * .35)) * .6 + noise(vec3(dd * 41., x * .7 - uFlow * .5)) * .4 * detail;
 	fine = mix(.62, smoothstep(.18, .86, fine) * 1.25, .85);
-	float reach = .20 + .85 * stream * (.45 + .9 * s) + .22 * uKick * uLow + .7 * uDrop;
-	float cor = exp(-x / reach * 1.55) * fine * (.55 + .5 * stream) * (.75 + .5 * s);
+	float reach = .15 + .85 * stream * (.22 + 1.5 * s) + .26 * uHit + .16 * uLoud + .7 * uDrop;
+	float cor = exp(-x / reach * 1.55) * fine * (.55 + .5 * stream) * (.6 + .8 * s);
 	cor += .75 * exp(-x * 9.) + .05 / (1. + x * x * 9.);
-	cor *= (.85 + .55 * uKick * uLow + 1.6 * uDrop) * (1. - .55 * uBreak);
+	cor *= (.72 + .42 * uHit + .3 * uLoud + 1.6 * uDrop) * (1. - .55 * uBreak);
+	// three contour lines ride the spectrum round the sun, each a moment older than the one inside it
+	float waves = 0.;
+	for (int i = 0; i < 3; i++) {
+		float k = float(i), at = .10 + .13 * k + .42 * past(.03 + .8 * a, .012 + .03 * k) * smoothstep(0., .06, a) * smoothstep(1., .94, a);
+		waves += exp(-abs(x - at) * uPy * R * .55) * (.8 - .22 * k);
+	}
 	vec3 tint = mix(uLine, uGlow, smoothstep(.0, .22, x));
 	tint = mix(tint, uHot, smoothstep(.35, 1.9, x) * .75);
 	vec3 col = tint * cor * 1.15;
+	col += mix(uLine, uGlow, .35) * waves * (.35 + .5 * uLoud) * (1. - .5 * uBreak) * step(R, d);
 	// the thin red edge of the sun and a few loops of fire standing on it
 	float px = 1.5 / uPy;
-	float loops = smoothstep(.62, .8, noise(vec3(dir * 5.5, uFlow * .06))) * (.03 + .09 * uMid);
+	float loops = smoothstep(.62, .8, noise(vec3(dir * 5.5, uFlow * .06))) * (.02 + .15 * uMid);
 	float rim = smoothstep(px * 2.5, 0., abs(d - R) - R * .006);
-	col += uLine * rim * (1.1 + uKick * uLow) * (1. - .5 * uBreak);
+	col += uLine * rim * (1.1 + uHit) * (1. - .5 * uBreak);
 	col += uHot * 1.6 * smoothstep(loops + .012, loops * .3, x) * step(R, d) * step(.004, loops) * (1. - uBreak);
 	// moon
 	float moon = smoothstep(R + px, R - px, d);
@@ -84,7 +97,7 @@ vec3 eclipse(vec2 q, float R, float detail){
 	// the diamond, upper right, as on the posters
 	vec2 dq = (q - R * normalize(vec2(.64, .77))) / R;
 	float dl = length(dq);
-	float flare = (.30 + .75 * uKick * uLow + 4.5 * uDrop) * (1. - uBreak);
+	float flare = (.30 + .75 * uHit + 4.5 * uDrop) * (1. - uBreak);
 	float star = .018 / (dl * dl * 6. + .012) + .55 * exp(-abs(dq.y) * 60.) * exp(-abs(dq.x) * 2.6) + .3 * exp(-abs(dq.x) * 70.) * exp(-abs(dq.y) * 4.5);
 	col += mix(uLine, vec3(1.), .5) * star * flare * .8;
 	return col;

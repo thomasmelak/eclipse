@@ -12,7 +12,7 @@ import { mountHandles } from './handles.js';
 
 const STORE = 'eclipse-visualiser', LOGO_STORE = 'eclipse-visualiser-logos', FONT_STORE = 'eclipse-visualiser-fonts';
 const FADERS = [
-	['intensity', 'Reaction', 0.2, 1.6, 'How hard the picture reacts to the music'],
+	['intensity', 'Reaction', 0.2, 2, 'How hard the picture reacts to the music'],
 	['motion', 'Movement', 0.2, 2.2, 'How fast everything drifts between beats'],
 	['glow', 'Glow', 0, 2, 'How far the light spreads'],
 	['trails', 'Trails', 0, 1, 'How long light hangs in the air']

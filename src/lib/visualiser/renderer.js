@@ -43,10 +43,11 @@ const UP = HEAD + `uniform sampler2D uT, uAdd; uniform vec2 uPx;
 void main(){ vec2 h = uPx * .5; vec3 c = texture(uT, vUv + vec2(-h.x * 2., 0.)).rgb + texture(uT, vUv + vec2(h.x * 2., 0.)).rgb + texture(uT, vUv + vec2(0., h.y * 2.)).rgb + texture(uT, vUv - vec2(0., h.y * 2.)).rgb;
 	c += 2. * (texture(uT, vUv + h).rgb + texture(uT, vUv - h).rgb + texture(uT, vUv + vec2(h.x, -h.y)).rgb + texture(uT, vUv - vec2(h.x, -h.y)).rgb);
 	o = vec4(texture(uAdd, vUv).rgb + c / 12. * .72, 1.); }`;
-const FINAL = HEAD + `uniform sampler2D uT, uBloom; uniform float uGlowAmt, uGrain, uDim, uDropF, uWall;
+const FINAL = HEAD + `uniform sampler2D uT, uBloom; uniform float uGlowAmt, uGrain, uDim, uDropF, uWall, uPush;
 float h(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main(){
-	vec3 c = texture(uT, vUv).rgb + texture(uBloom, vUv).rgb * uGlowAmt * (1. + uDropF);
+	vec2 at = (vUv - .5) * (1. - uPush) + .5; // the whole picture leans in on each sound
+	vec3 c = texture(uT, at).rgb + texture(uBloom, at).rgb * uGlowAmt * (1. + uDropF);
 	vec2 e = (vUv - .5); c *= 1. - dot(e, e) * .55;
 	// highlights roll off to warm white instead of clipping
 	c = max(c - .0015, 0.) * 1.15; c = c * (1. + c * .12) / (1. + c * .6);
@@ -208,7 +209,7 @@ export function createRenderer(canvas, { small = false } = {}) {
 		const zoom = Math.min(2, Math.max(1, (0.85 * H) / W)), asp = (W / H) * zoom;
 		const u = Object.assign(tuned, {
 			uRes: [W, H], uZoom: zoom, uPy: H / zoom, uTime: f.time % 3600, uFlow: (f.flow * set.motion) % 3600, uLow: Math.min(1.3, f.low * amp), uMid: Math.min(1.3, f.mid * amp),
-			uHigh: Math.min(1.3, f.high * amp), uLevel: f.level * Math.min(1.2, amp), uKick: f.kick * Math.min(1.3, amp), uBeat: f.beat % 4096,
+			uHigh: Math.min(1.3, f.high * amp), uLevel: f.level * Math.min(1.2, amp), uLoud: Math.min(1.3, f.loud * amp), uHit: Math.min(1.4, f.hit * amp), uReact: amp, uBeat: f.beat % 4096,
 			uDrop: f.drop * f.drop, uBreak: f.brk * f.brk * (3 - 2 * f.brk), uDeep: colors[0], uLine: colors[1], uGlow: colors[2], uHot: colors[3],
 			uSpec: specTex, uHist: histTex, uHead: (f.row + 0.5 + f.rowFrac - 1) / ROWS, uWord: wordTex,
 			uApart: takeApart(f.brk, dt), uWordWide: G.word.width * 4, uWordBase: G.word.base, uWordOn: wordMix * wordMix * (3 - 2 * wordMix), uWordSize: Math.min(0.33, (asp * 0.9) / (4 * Math.max(G.word.width, 0.1)))
@@ -224,7 +225,7 @@ export function createRenderer(canvas, { small = false } = {}) {
 		}
 		// light left behind
 		keepB.bind();
-		trails.use({ uNew: out.tex, uOld: keepA.tex, uKeep: set.trails > 0.01 ? (0.55 + 0.42 * set.trails) ** (dt * 60) : 0, uGrow: 1 - 0.10 * set.trails * dt * (1 + f.kick) });
+		trails.use({ uNew: out.tex, uOld: keepA.tex, uKeep: set.trails > 0.01 ? (0.55 + 0.42 * set.trails) ** (dt * 60) : 0, uGrow: 1 - 0.10 * set.trails * dt * (1 + 2 * f.hit) });
 		G.quad();
 		[keepA, keepB] = [keepB, keepA];
 		let src = keepA;
@@ -244,7 +245,7 @@ export function createRenderer(canvas, { small = false } = {}) {
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		gl.viewport(0, 0, W, H);
 		const light = dim < 0.004 ? 0 : dim;
-		final.use({ uWall: wallMix, uT: keepA.tex, uBloom: src.tex, uGlowAmt: 0.46 * set.glow, uGrain: f.time % 10, uDim: light, uDropF: f.drop * 0.6 });
+		final.use({ uWall: wallMix, uT: keepA.tex, uBloom: src.tex, uPush: 0.02 * u.uHit + 0.012 * u.uLow, uGlowAmt: (0.36 + 0.14 * u.uLoud + 0.12 * u.uHit) * set.glow, uGrain: f.time % 10, uDim: light, uDropF: f.drop * 0.6 });
 		G.quad();
 		paintLogos(light);
 	}

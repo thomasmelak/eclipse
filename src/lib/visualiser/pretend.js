@@ -6,7 +6,7 @@ import { BINS, ROWS } from './listener.js';
 const PERC = [1, 0, 0, 0.7, 0, 0, 0.8, 0, 0, 0, 0.9, 0, 0.6, 0, 0, 0.5]; // three against four
 export function createPretend({ bpm = 124, arrange = true } = {}) {
 	const spec = new Float32Array(BINS), hist = new Float32Array(BINS * ROWS);
-	const f = { time: 0, flow: 0, dt: 0, live: false, quiet: false, level: 0.7, low: 0, mid: 0, high: 0, kick: 0, hat: 0, kickId: 0, hatId: 0, beat: 0, bpm, locked: true, brk: 0, drop: 0, dropId: 0, spec, hist, row: 0, rows: 0, rowFrac: 0 };
+	const f = { time: 0, flow: 0, dt: 0, live: false, quiet: false, level: 0.7, loud: 0.5, hit: 0, low: 0, mid: 0, high: 0, kick: 0, hat: 0, kickId: 0, hatId: 0, beat: 0, bpm, locked: true, brk: 0, drop: 0, dropId: 0, spec, hist, row: 0, rows: 0, rowFrac: 0 };
 	let six = -1, perc = 0, percAt = 40, bass = 0, chord = 0, rowClock = 0;
 	const follow = (a, b, r, dt) => a + (b - a) * (1 - Math.exp(-dt * r));
 	function step(dt) {
@@ -49,7 +49,9 @@ export function createPretend({ bpm = 124, arrange = true } = {}) {
 			v += f.hat * 0.8 * bell(i, 112, 12) + (broken ? f.brk * 0.55 * bell(i, 30 + 60 * f.brk, 16) : 0);
 			spec[i] = follow(spec[i], Math.min(1, v * (1 - 0.15 * u)), v > spec[i] ? 40 : 9, dt);
 		}
-		f.flow += dt * (0.35 + 0.9 * f.level + 1.6 * f.kick * f.low);
+		f.loud = follow(f.loud, Math.min(1, 0.2 + 0.5 * f.kick * (broken ? 0 : 1) + 0.35 * perc + 0.3 * chord + 0.2 * f.hat), 24, 7, dt);
+		f.hit = Math.max(f.hit * Math.exp(-dt * 8), 0.75 * perc, 0.55 * chord, 0.4 * f.hat, broken ? 0 : f.kick);
+		f.flow += dt * (0.25 + 0.9 * f.loud + 2.2 * f.hit);
 		rowClock += dt;
 		while (rowClock >= 1 / 30) {
 			rowClock -= 1 / 30;

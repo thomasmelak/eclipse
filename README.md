@@ -37,7 +37,7 @@ ORIGIN=https://your-domain BOOKING_SECRET=some-long-random-string node build
 
 `/visualiser` listens to a microphone or audio interface and draws four scenes in time with the music. It opens a second window for the projector; the controls stay on the first screen.
 
-- `src/lib/visualiser/listener.js`: loudness per band, kick and hat detection, tempo, breakdowns and drops. Browser voice processing is switched off.
+- `src/lib/visualiser/listener.js`: loudness per band, every new sound (`hit`), kicks and hats, tempo, breakdowns and drops. Each band is measured between its own recent quietest and loudest moments, so a laptop microphone and a limited booth feed both fill the range. Browser voice processing is switched off.
 - `src/lib/visualiser/scenes.js`: the scenes (plain WebGL2, no dependencies). The name belongs to each one: it stands in the lake, is cut from the valley's contour lines, is woven into the cloth, or is made of sparks. A breakdown takes it apart and the drop brings it back.
 - `src/lib/visualiser/fonts.js` and `font-picker.js`: typefaces for the name, including fonts installed on the computer (Chrome and Edge) and font files.
 - `src/lib/visualiser/logos.js` and `handles.js`: sponsor logos. Files are cleaned up and kept in the browser, laid out as a strip or full screen, and can be dragged and resized on the preview.
