@@ -29,7 +29,11 @@ export function createListener() {
 	const env = new Float32Array(ENV_LEN);
 	let novMean = 0, novDev = 0.01, lowPrev = 0, lastKick = -9, lastHat = -9, highPrev = 0, hatMean = 0;
 	let taps = [], tapHold = 0;
-	const api = { sensitivity: 1 };
+	const api = {
+		sensitivity: 1,
+		/** 'off', 'mic' or 'demo' */
+		get mode() { return mode; }
+	};
 
 	function connect(context, node) {
 		ctx = context;
@@ -249,8 +253,6 @@ export function createListener() {
 	return Object.assign(api, {
 		listen, demo, stop, read, step, tap,
 		drop() { f.drop = 1; f.dropId++; f.kick = 1; f.kickId++; },
-		get mode() { return mode; },
-		get context() { return ctx; },
 		frame: f
 	});
 }

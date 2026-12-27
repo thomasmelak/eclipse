@@ -3,7 +3,7 @@ export const COMMON = `#version 300 es
 precision highp float;
 precision highp sampler2D;
 uniform vec2 uRes;
-uniform float uTime, uFlow, uLow, uMid, uHigh, uLevel, uKick, uHat, uBeat, uDrop, uBreak, uPush;
+uniform float uTime, uFlow, uLow, uMid, uHigh, uLevel, uKick, uBeat, uDrop, uBreak;
 uniform vec3 uDeep, uLine, uGlow, uHot;
 uniform sampler2D uSpec, uHist, uWord;
 uniform float uZoom, uPy, uHead, uWordOn, uWordSize, uWordBase;

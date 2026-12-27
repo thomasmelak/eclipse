@@ -80,10 +80,9 @@ export function createGl(canvas) {
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 		return t;
 	}
-	/** Somewhere to draw. kind: 'color' (HDR when the GPU allows), 'half2' or 'float4' for simulations. */
+	/** Somewhere to draw. kind: 'color' (HDR when the GPU allows), 'float4' for the particle simulation. */
 	function target(w, h, kind = 'color', { count = 1, depth = false, filter } = {}) {
 		const spec = kind === 'float4' ? [gl.RGBA32F, gl.RGBA, gl.FLOAT, gl.NEAREST]
-			: kind === 'half4' ? [gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, gl.LINEAR]
 			: half ? [gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, gl.LINEAR] : [gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR];
 		const fb = gl.createFramebuffer(), tex = [];
 		gl.bindFramebuffer(gl.FRAMEBUFFER, fb);

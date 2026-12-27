@@ -1,5 +1,5 @@
 // @ts-nocheck
-// Six scenes, all about the same place: an eclipse, a lake in the Rift, and the camp beside it.
+// Four scenes, all about the same place: an eclipse, a lake in the Rift, and the camp beside it.
 import { COMMON } from './common.glsl.js';
 import { QUAD } from './gl.js';
 import { drawShore, acacia, rng } from './nature.js';
@@ -349,176 +349,7 @@ void main(){
 	o = vec4(col, 1.);
 }`;
 
-// ------------------------------------------------------------------ 4. interference: two sets of rings, one shadow
-const MOIRE = `
-float stripe(float f, float w, float duty){ // anti-aliased ink line, fading to its average when it gets too fine to draw
-	float d = abs(fract(f) - .5) * 2.;
-	float a = smoothstep(duty - w * 2., duty + w * 2., d);
-	return mix(a, 1. - duty, smoothstep(.25, .6, w));
-}
-void main(){
-	float asp = uRes.x / uRes.y;
-	vec2 p = (vUv - .5) * vec2(asp, 1.) * uZoom;
-	float R = .17 * (1. + .05 * uKick * uLow + .06 * uDrop);
-	float t = uFlow * .16;
-	float d0 = length(p);
-	// sound travels out through the lines as a bulge
-	float a = abs(atan(p.x, p.y)) / PI;
-	float e = past(.02 + .10 * a, clamp((d0 - R) * .55, 0., .95));
-	float bulge = e * e * .055 * smoothstep(R, R + .2, d0);
-	vec2 dir = p / max(d0, 1e-4);
-	vec2 q = p - dir * bulge;
-	vec2 sep = vec2(cos(t * 1.7), sin(t * 1.1)) * (.035 + .06 * uMid + .10 * uBreak);
-	vec2 w = word(p - vec2(0., 0.));
-	float F = 44. + 5. * sin(t * .6);
-	float duty = .47 + .16 * uKick * uLow;
-	vec2 qa = q - sep, qb = q + sep;
-	// second set is stretched into slow petals, so the interference never sits still
-	float pet = 1. + .022 * sin(atan(qb.y, qb.x) * 6. + t * 2.) * (.3 + uMid);
-	float fa = length(qa) * F - uFlow * .8;
-	float fb = length(qb) * F * pet + uFlow * .45;
-	// letters: the same lines, half a step out and laid flat. The name is only a change of direction
-	float flat_ = p.y * F * 1.55 + uFlow * .9 + bulge * 40.;
-	float A = stripe(fa, F / uPy * 1.4, duty);
-	float B = stripe(fb, F * 1.1 / uPy * 1.4, duty);
-	float X = abs(A - B);
-	float L = stripe(flat_, F * 1.55 / uPy * 1.4, .34 - .16 * uKick * uLow);
-	float beam = pow(.5 + .5 * cos(atan(p.y, p.x) * 2. - uBeat * PI * .125), 7.);
-	vec3 ink = mix(uLine, mix(uGlow, uHot, .5 + .5 * sin(d0 * 7. - uFlow)), clamp(beam * .85 + e * .55 - .1, 0., 1.));
-	// where the two sets fall out of step the lines burn, where they agree they go out
-	float beat = .5 - .5 * cos((fa - fb) * 2. * PI);
-	ink *= mix(.10, 1.25, beat * beat);
-	vec3 col = mix(uDeep * .3, ink * (.46 + .16 * uLevel + .22 * uKick * uLow), X);
-	col *= mix(1., .35, smoothstep(.45, 1.15, d0));
-	// the moon sits on top, and its shadow falls across the lines
-	float x = max(d0 - R, 0.) / R;
-	float hush = 1. - w.x;
-	col *= mix(.25, 1., smoothstep(0., 1.1, x));
-	col = col * behind(p, R) + eclipse(p, R, 1.) * .85;
-	if (uWordOn > .003) {
-		float halo = smoothstep(.0, .55, w.y);
-		col *= 1. - .82 * halo * hush;
-		col = mix(col, mix(uDeep * .3, mix(uGlow, uLine, .7) * (1.05 + .4 * uKick * uLow), L), w.x);
-	}
-	o = vec4(col, 1.);
-}`;
-
-// ------------------------------------------------------------------ 5. mirror: a real ripple simulation with the eclipse lying in it
-const RIPPLE_SIM = COMMON + `
-uniform sampler2D uPrev; uniform vec4 uStones[6]; uniform float uFirst; uniform vec2 uPx;
-void main(){
-	vec2 s = texture(uPrev, vUv).rg;
-	float n = texture(uPrev, vUv + vec2(uPx.x, 0.)).r + texture(uPrev, vUv - vec2(uPx.x, 0.)).r + texture(uPrev, vUv + vec2(0., uPx.y)).r + texture(uPrev, vUv - vec2(0., uPx.y)).r;
-	float h = s.r + (s.r - s.g) * .994 + (n * .25 - s.r) * .92;
-	h *= .9985;
-	vec2 p = (vUv - .5) * vec2(uRes.x / uRes.y, 1.) * uZoom;
-	if (uFirst > .5) for (int i = 0; i < 6; i++) {
-		vec4 k = uStones[i];
-		if (k.w == 0.) continue;
-		float d = length(p - k.xy);
-		h += k.w * (k.z > .1 ? exp(-pow((d - k.z) * 60., 2.)) : exp(-pow(d / max(k.z, .001), 2.)));
-	}
-	// the rim of the moon hums with the spectrum and sets up standing figures
-	vec2 q = p - vec2(0., .06 * uWordOn);
-	float d = length(q), a = atan(q.y, q.x);
-	float bar = floor(uBeat / 8.);
-	float lobes = 6. + 2. * mod(bar * 3., 7.);
-	h += exp(-pow((d - .19) * 70., 2.)) * cos(a * lobes) * sin(uTime * 26.) * (.002 + .016 * uMid * uMid);
-	vec2 w = word(p - vec2(0., -.285));
-	h += w.x * sin(uTime * 19. + p.x * 30.) * .0025 * uHigh;
-	// let waves leave at the edges instead of bouncing back
-	vec2 e = min(vUv, 1. - vUv);
-	h *= 1. - .06 * smoothstep(.06, 0., min(e.x, e.y));
-	o = vec4(clamp(h, -4., 4.), s.r, 0., 1.);
-}`;
-const MIRROR = `
-uniform sampler2D uSim; uniform vec2 uPx;
-void main(){
-	float asp = uRes.x / uRes.y;
-	vec2 p = (vUv - .5) * vec2(asp, 1.) * uZoom;
-	float h = texture(uSim, vUv).r;
-	vec2 g = vec2(texture(uSim, vUv + vec2(uPx.x, 0.)).r - texture(uSim, vUv - vec2(uPx.x, 0.)).r, texture(uSim, vUv + vec2(0., uPx.y)).r - texture(uSim, vUv - vec2(0., uPx.y)).r);
-	// a slow wind over the whole lake
-	vec2 wind = vec2(noise(vec3(p * vec2(5., 11.), uTime * .35)), noise(vec3(p * vec2(6., 13.) + 7., uTime * .4))) - .5;
-	vec2 n = g * .55 + wind * .05;
-	vec2 c = vec2(0., .06 * uWordOn);
-	vec2 q = p - c + n * .16;
-	float R = .19 * (1. + .02 * uKick * uLow);
-	float d = length(q), x = max(d - R, 0.);
-	vec3 col = mix(uDeep, uHot, .012) * mix(1.2, .45, smoothstep(.1, .9, length(p)));
-	// the sky's rings, lying on the water
-	float f = x * 24. - uFlow * .4;
-	col += mix(uGlow, uLine, .4) * lineAt(f, 24. / uPy * (1. + length(n) * 6.), 1.) * .10 * smoothstep(.9, .1, x) * smoothstep(0., .04, x);
-	col = col * behind(q, R) + eclipse(q, R, .6) * .95;
-	// contour lines of the real wave height, brightest where the wave leans toward the light
-	float hf = h * 16. + wind.x * .8;
-	float hw = fwidth(hf);
-	float cl = lineAt(hf, hw, 1.1) * smoothstep(.0008, .012, abs(h)) * smoothstep(.8, .3, hw);
-	vec2 toC = normalize(c - p + 1e-4);
-	float lean = dot(normalize(vec3(-g * 5., 1.)), normalize(vec3(toC, .55)));
-	float shine = pow(max(lean, 0.), 7.);
-	float away = exp(-length(p - c) * 1.15);
-	col += mix(uGlow, uLine, .35) * cl * (.10 + .5 * shine) * (.4 + away) * 1.1;
-	col += mix(uGlow, uLine, .55) * pow(max(lean, 0.), 26.) * smoothstep(.004, .05, length(g)) * (.5 + 1.2 * away);
-	col += uHot * max(-lean + .25, 0.) * length(g) * .7;
-	if (uWordOn > .003) {
-		vec2 wq = p - vec2(0., -.285) + n * .13;
-		vec2 w = word(wq);
-		float split = word(wq + n * .10).x;
-		col = mix(col, col * .25, w.x);
-		col += mix(uGlow, uLine, smoothstep(-.2, .2, wq.y / uWordSize)) * mix(w.x, split, .4) * (.85 + .5 * uKick * uLow + shine * .5);
-		col += mix(uHot, uGlow, .5) * w.y * (.20 + .35 * uKick * uLow);
-	}
-	o = vec4(col, 1.);
-}`;
-function mirror(G) {
-	const sim = G.program(QUAD, RIPPLE_SIM), show = G.program(QUAD, COMMON + MIRROR);
-	let a = null, b = null, clock = 0, asp = 0, kick = -1, hat = -1, drop = -1;
-	const stones = new Float32Array(24);
-	return {
-		draw(u, target, f, dt) {
-			const wide = target.w / target.h;
-			if (!a || Math.abs(wide - asp) > 0.02) {
-				a?.free();
-				b?.free();
-				asp = wide;
-				const h = 300, w = Math.round(h * Math.min(asp, 3));
-				a = G.target(w, h, 'half4');
-				b = G.target(w, h, 'half4');
-				kick = f.kickId;
-				hat = f.hatId;
-				drop = f.dropId;
-			}
-			stones.fill(0);
-			let k = 0;
-			const throwIn = (x, y, r, v) => k < 6 && stones.set([x, y, r, v], 4 * k++);
-			const on = u.uWordOn * 0.06;
-			if (f.dropId !== drop) { throwIn(0, on, 0.19, 0.9); throwIn(0, on, 0.32, -0.7); }
-			if (f.kickId !== kick) throwIn(0, on, 0.19, 0.16 + 0.2 * f.low);
-			if (f.hatId !== hat) for (let i = 0; i < 2; i++) throwIn((Math.random() - 0.5) * asp, Math.random() - 0.5, 0.008 + Math.random() * 0.006, 0.22 * (0.4 + f.high));
-			if (f.quiet && Math.random() < dt * 0.9) throwIn((Math.random() - 0.5) * asp, Math.random() - 0.5, 0.012, 0.5);
-			drop = f.dropId;
-			kick = f.kickId;
-			hat = f.hatId;
-			clock = Math.min(clock + dt, 0.05);
-			const px = [1 / a.w, 1 / a.h];
-			let first = 1;
-			while (clock >= 1 / 150) {
-				clock -= 1 / 150;
-				b.bind();
-				sim.use(u, { uPrev: a.tex, uStones: stones, uFirst: first, uPx: px });
-				G.quad();
-				[a, b] = [b, a];
-				first = 0;
-			}
-			target.bind();
-			show.use(u, { uSim: a.tex, uPx: px });
-			G.quad();
-		}
-	};
-}
-
-// ------------------------------------------------------------------ 6. embers: sparks from the fire that gather into the things we came with
+// ------------------------------------------------------------------ 4. embers: sparks from the fire that gather into the things we came with
 const EMBER_SIM = COMMON.replace('out vec4 o;', 'layout(location=0) out vec4 oPos; layout(location=1) out vec4 oVel;') + `
 uniform sampler2D uPos, uVel, uFrom, uTo, uWordPts; uniform float uDt, uMorph, uYaw, uYawTo, uHit, uCount;
 vec3 curl(vec3 p){
@@ -696,7 +527,5 @@ export const SCENES = [
 	{ id: 'totality', name: 'Totality', line: 'The eclipse over the lake, from camp', make(G) { const shore = G.picture(drawShore(G.small ? 1024 : 2048)); return painted(G, TOTALITY, () => ({ uShore: shore })); } },
 	{ id: 'rift', name: 'Rift', line: 'Flying down the valley, hills made of sound', make: rift },
 	{ id: 'weave', name: 'Weave', line: 'Tibeb borders turning in three against two', make: (G) => painted(G, WEAVE) },
-	{ id: 'moire', name: 'Interference', line: 'Two sets of rings, strict and hypnotic', make: (G) => painted(G, MOIRE) },
-	{ id: 'mirror', name: 'Mirror', line: 'Every kick is a stone in the water', needs: 'half', make: mirror },
 	{ id: 'embers', name: 'Embers', line: 'Sparks that build the van, the acacia, the sun', needs: 'float', make: embers }
 ];

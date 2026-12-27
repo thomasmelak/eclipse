@@ -134,8 +134,8 @@ export function createRenderer(canvas, { small = false } = {}) {
 		const zoom = Math.min(2, Math.max(1, (0.85 * H) / W)), asp = (W / H) * zoom;
 		const u = Object.assign(tuned, {
 			uRes: [W, H], uZoom: zoom, uPy: H / zoom, uTime: f.time % 3600, uFlow: (f.flow * set.motion) % 3600, uLow: Math.min(1.3, f.low * amp), uMid: Math.min(1.3, f.mid * amp),
-			uHigh: Math.min(1.3, f.high * amp), uLevel: f.level * Math.min(1.2, amp), uKick: f.kick * Math.min(1.3, amp), uHat: f.hat, uBeat: f.beat % 4096,
-			uDrop: f.drop * f.drop, uBreak: f.brk * f.brk * (3 - 2 * f.brk), uPush: f.brk, uDeep: colors[0], uLine: colors[1], uGlow: colors[2], uHot: colors[3],
+			uHigh: Math.min(1.3, f.high * amp), uLevel: f.level * Math.min(1.2, amp), uKick: f.kick * Math.min(1.3, amp), uBeat: f.beat % 4096,
+			uDrop: f.drop * f.drop, uBreak: f.brk * f.brk * (3 - 2 * f.brk), uDeep: colors[0], uLine: colors[1], uGlow: colors[2], uHot: colors[3],
 			uSpec: specTex, uHist: histTex, uHead: (f.row + 0.5 + f.rowFrac - 1) / ROWS, uWord: wordTex,
 			uWordBase: G.word.base, uWordOn: wordMix * wordMix * (3 - 2 * wordMix), uWordSize: Math.min(0.33, (asp * 0.9) / (4 * Math.max(G.word.width, 0.1)))
 		});
