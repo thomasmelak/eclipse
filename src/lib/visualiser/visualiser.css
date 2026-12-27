@@ -15,7 +15,7 @@
 .vd-btn:disabled { opacity: .4; cursor: default; }
 .vd :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .vd main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); gap: clamp(16px, 2vw, 32px); align-items: start; }
-.vd-left { display: grid; gap: 12px; justify-items: center; }
+.vd-left { position: sticky; top: 14px; display: grid; gap: 12px; justify-items: center; }
 .vd-left > * { width: 100%; }
 /* the preview gives way so that scenes and pads stay in view on a laptop */
 .vd-view { position: relative; aspect-ratio: 16 / 9; max-width: calc((100svh - 380px) * 16 / 9); min-width: min(100%, 420px); border-radius: 10px; overflow: hidden; background: #000; }
@@ -45,6 +45,20 @@
 .vd-seg span { display: block; padding: 8px 6px; text-align: center; border-radius: 999px; white-space: nowrap; }
 .vd-seg input:checked + span { background: var(--bone); color: var(--ink); }
 .vd-seg input:focus-visible + span { outline: 2px solid var(--gold); outline-offset: 2px; }
+.vd-seg.three { grid-template-columns: repeat(3, 1fr); }
+.vd-seg input:disabled { cursor: default; }
+.vd-seg input:disabled + span { opacity: .4; }
+.vd-logos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.vd-logos:empty { display: none; }
+.vd-logos li { position: relative; height: 48px; padding: 8px; border-radius: 8px; background: #8d887c; }
+.vd-logos img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.vd-logos button { position: absolute; top: -6px; right: -6px; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 0; background: var(--bone); color: var(--ink); font: 600 11px/1 system-ui, sans-serif; cursor: pointer; }
+.vd-file { position: relative; display: inline-flex; align-items: center; overflow: hidden; }
+.vd-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
+.vd-file:focus-within { outline: 2px solid var(--gold); outline-offset: 2px; }
+.vd-check { display: flex; align-items: center; gap: 8px; margin-left: auto; min-height: 42px; color: var(--mute); cursor: pointer; }
+.vd-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--gold); }
+.vd-sponsors.over { outline: 2px dashed var(--gold); outline-offset: 6px; border-radius: 4px; }
 .vd-right { display: grid; gap: 16px; }
 .vd-right section { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid var(--edge); }
 .vd-right section:first-child { border-top: 0; padding-top: 0; }
@@ -61,6 +75,11 @@
 .vd-tempo p { flex: 1; }
 .vd-tempo output { font: 300 26px/1 var(--display); font-variant-numeric: tabular-nums; }
 .vd-tempo small { display: block; color: var(--mute); font-size: 13px; min-height: 1.4em; }
+.vd-fonts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.vd-fonts button { height: 38px; padding: 0 4px; border: 1px solid var(--edge); border-radius: 8px; background: none; color: var(--bone); cursor: pointer; white-space: nowrap; overflow: hidden; }
+.vd-fonts button { font-size: 14px !important; line-height: 1 !important; }
+.vd-fonts button:hover { background: rgba(236, 230, 217, .1); }
+.vd-fonts [aria-pressed='true'] { border-color: var(--gold); color: var(--gold); }
 .vd-moods { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .vd-moods button { display: grid; gap: 6px; padding: 0; border: 0; background: none; color: var(--mute); font: 500 13px 'Inter Tight', system-ui, sans-serif; text-align: left; cursor: pointer; border-radius: 6px; white-space: nowrap; }
 .vd-moods i { display: block; height: 26px; border-radius: 6px; outline: 2px solid transparent; outline-offset: 2px; }
@@ -70,7 +89,13 @@
 .vd-fader input { appearance: none; -webkit-appearance: none; width: 100%; height: 32px; margin: 0; background: linear-gradient(90deg, var(--bone) var(--at, 50%), rgba(236, 230, 217, .2) 0) center / 100% 3px no-repeat; cursor: pointer; }
 .vd-fader input::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: var(--ink); border: 3px solid var(--bone); }
 .vd-fader input::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--ink); border: 3px solid var(--bone); }
+@media (min-width: 1600px) {
+	.vd main { grid-template-columns: minmax(0, 1fr) 720px; }
+	.vd-right { grid-template-columns: 1fr 1fr; gap: 16px 28px; align-items: start; }
+	.vd-right section:nth-child(2) { border-top: 0; padding-top: 0; }
+}
 @media (max-width: 900px) {
+	.vd-left { position: static; }
 	.vd main { grid-template-columns: minmax(0, 1fr); }
 	.vd-view { max-width: none; }
 	.vd-scenes { grid-template-columns: repeat(2, minmax(0, 1fr)); }

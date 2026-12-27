@@ -38,7 +38,8 @@ ORIGIN=https://your-domain BOOKING_SECRET=some-long-random-string node build
 `/visualiser` listens to a microphone or audio interface and draws four scenes in time with the music. It opens a second window for the projector; the controls stay on the first screen.
 
 - `src/lib/visualiser/listener.js`: loudness per band, kick and hat detection, tempo, breakdowns and drops. Browser voice processing is switched off.
-- `src/lib/visualiser/scenes.js`: the scenes (plain WebGL2, no dependencies). Each one draws the DJ name in its own way.
+- `src/lib/visualiser/scenes.js`: the scenes (plain WebGL2, no dependencies). Each one draws the DJ name in its own way; the typefaces are in `fonts.js`.
+- `src/lib/visualiser/logos.js`: sponsor logos. Files are cleaned up and kept in the browser, then shown as a strip or full screen, in the scene's colour or their own.
 - `src/lib/visualiser/desk.js` and `screen.js`: the controls and the projector window. The projector window reads the controls window directly, so there is no server and nothing leaves the laptop.
 - Keys, in either window: `1` to `4` scenes, `Space` drop, `B` blackout, `T` tap tempo, `F` full screen.
 - `prototype/` builds the same source into `/visualiser/` on GitHub Pages. `prototype/tools/van-points.mjs` regenerates the van made of sparks.

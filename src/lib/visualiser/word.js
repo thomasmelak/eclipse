@@ -1,6 +1,8 @@
 // @ts-nocheck
 // The name on screen, drawn once into a texture that every scene uses in its own way.
 // Red is the letters, green is a soft halo around them.
+import { FONTS } from './fonts.js';
+
 export const WORD_W = 2048, WORD_H = 512;
 
 function lines(text) {
@@ -13,7 +15,7 @@ function lines(text) {
 }
 
 /** Returns { canvas, width, base }: the share of the texture the letters fill, and how far the last baseline sits below the middle. */
-export function drawWord(text) {
+export function drawWord(text, font = FONTS[0]) {
 	const c = document.createElement('canvas');
 	c.width = WORD_W;
 	c.height = WORD_H;
@@ -22,14 +24,15 @@ export function drawWord(text) {
 	g.fillRect(0, 0, WORD_W, WORD_H);
 	const rows = lines(text);
 	if (!rows[0]) return { canvas: c, width: 0, base: 0.25 };
-	const font = (px) => `500 ${px}px Unbounded, "Noto Sans Ethiopic", "Kefa", "Nyala", system-ui, sans-serif`;
 	g.textAlign = 'center';
 	g.textBaseline = 'alphabetic';
-	g.font = font(200);
+	// size by the height of the capitals, so narrow and wide faces carry the same weight on the wall
+	g.font = font.at(200);
 	const widest = Math.max(...rows.map((r) => g.measureText(r).width)) / 200;
-	const px = Math.min(rows.length > 1 ? 205 : 340, (WORD_W * 0.92) / widest);
-	g.font = font(px);
-	const cap = px * 0.72, gap = px * 1.05;
+	const tall = g.measureText('H').actualBoundingBoxAscent / 200 || 0.72;
+	const px = Math.min((rows.length > 1 ? 145 : 245) / tall, (WORD_W * 0.92) / widest);
+	g.font = font.at(px);
+	const cap = px * tall, gap = cap * 1.45;
 	const y0 = WORD_H / 2 + cap / 2 - ((rows.length - 1) * gap) / 2;
 	g.globalCompositeOperation = 'lighter';
 	const put = (dx) => rows.forEach((r, i) => g.fillText(r, WORD_W / 2 + dx, y0 + i * gap));

@@ -6,8 +6,10 @@ import { createPretend } from './pretend.js';
 import { createRenderer, DEFAULTS } from './renderer.js';
 import { createStage } from './stage.js';
 import { PALETTES } from './palettes.js';
+import { FONTS } from './fonts.js';
+import { readLogo, MAX_LOGOS } from './logos.js';
 
-const STORE = 'eclipse-visualiser';
+const STORE = 'eclipse-visualiser', LOGO_STORE = 'eclipse-visualiser-logos';
 const FADERS = [
 	['intensity', 'Reaction', 0.2, 1.6, 'How hard the picture reacts to the music'],
 	['motion', 'Movement', 0.2, 2.2, 'How fast everything drifts between beats'],
@@ -18,11 +20,12 @@ const CHANGES = [[0, 'By hand'], [16, '16 bars'], [32, '32 bars'], [64, '64 bars
 
 export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {}) {
 	const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE)) ?? {}; } catch { return {}; } })();
-	const settings = { ...DEFAULTS, ...saved.settings, blackout: false };
+	const savedLogos = (() => { try { return JSON.parse(localStorage.getItem(LOGO_STORE)) ?? []; } catch { return []; } })();
+	const settings = { ...DEFAULTS, ...saved.settings, logos: savedLogos, blackout: false };
 	const ears = createListener();
 	ears.sensitivity = saved.sensitivity ?? 1;
 	let device = saved.device ?? '', screen = null, gone = false;
-	const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ settings, device, sensitivity: ears.sensitivity })); } catch { /* private window */ } };
+	const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ settings: { ...settings, logos: undefined }, device, sensitivity: ears.sensitivity })); } catch { /* private window */ } };
 
 	root.innerHTML = `
 	<div class="vd">
@@ -53,8 +56,16 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 					<label class="vd-fader">Sensitivity<input type="range" min="0.4" max="2.5" step="0.01" data-set="sensitivity"></label>
 				</section>
 				<section>
-					<h2><label for="vd-name">DJ name</label></h2>
-					<form class="vd-row vd-name"><input id="vd-name" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Who's playing?"><button class="vd-btn">Show name</button></form>
+					<div class="vd-row"><h2><label for="vd-name">DJ name</label></h2><label class="vd-check"><input type="checkbox" data-word-on>Show name</label></div>
+					<form class="vd-row vd-name"><input id="vd-name" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Who's playing?"><button class="vd-btn">Update</button></form>
+					<div class="vd-fonts" role="group" aria-label="Font">${FONTS.map((f) => `<button data-font="${f.id}" style='font:${f.style}'>${f.name}</button>`).join('')}</div>
+				</section>
+				<section class="vd-sponsors">
+					<h2>Sponsor logos</h2>
+					<ul class="vd-logos"></ul>
+					<div class="vd-row"><label class="vd-btn vd-file">Add logos<input type="file" accept="image/*,.svg" multiple></label><label class="vd-check"><input type="checkbox" data-logo-original>Original colours</label></div>
+					<p class="vd-note vd-logo-note" role="status"></p>
+					<div class="vd-seg three" role="radiogroup" aria-label="Show logos">${[['off', 'Hidden'], ['strip', 'Strip'], ['wall', 'Full screen']].map(([v, l]) => `<label><input type="radio" name="logos" value="${v}"><span>${l}</span></label>`).join('')}</div>
 				</section>
 				<section>
 					<h2>Look</h2>
@@ -114,9 +125,7 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 
 	// ---------------------------------------------------------------- preview and thumbnails
 	let stage = null;
-	(async () => {
-		try { await Promise.race([document.fonts.load('500 100px Unbounded'), new Promise((r) => setTimeout(r, 1500))]); } catch { /* falls back to the system font */ }
-		if (gone) return;
+	async function startPreview() {
 		try {
 			stage = createStage($('.vd-view canvas'), { frame, settings: () => settings, small: true, fps: 30 });
 		} catch (err) {
@@ -139,7 +148,7 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 			$(`[data-scene="${s.id}"] img`).src = c.toDataURL('image/jpeg', 0.85);
 		}
 		R.dispose();
-	})();
+	}
 
 	// ---------------------------------------------------------------- sound
 	async function inputs() {
@@ -204,6 +213,7 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 	function sync() {
 		root.querySelectorAll('[data-scene]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.scene === settings.scene)));
 		root.querySelectorAll('[data-palette]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.palette === settings.palette)));
+		root.querySelectorAll('[data-font]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.font === settings.font)));
 		root.querySelectorAll('[name="auto"]').forEach((r) => (r.checked = Number(r.value) === settings.auto));
 		setPressed('[data-do="blackout"]', settings.blackout);
 		$('.vd-dark').hidden = !settings.blackout;
@@ -219,19 +229,60 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 		syncName();
 	}
 	function syncName() {
-		const same = nameInput.value.trim() === settings.word.trim();
-		const live = settings.wordOn && settings.word.trim();
+		// typing is only a draft: the picture keeps the old name until Update is pressed
+		const typed = nameInput.value.trim(), waiting = typed !== settings.word.trim() || (!!typed && !settings.wordOn);
 		const b = $('.vd-name button');
-		b.textContent = live && same ? 'Hide name' : 'Show name';
-		b.disabled = !nameInput.value.trim() && !live;
+		b.disabled = !waiting;
+		b.classList.toggle('main', waiting);
+		$('[data-word-on]').checked = settings.wordOn;
 	}
+	// ---------------------------------------------------------------- sponsor logos
+	const sponsors = $('.vd-sponsors'), logoNote = $('.vd-logo-note'), fileInput = $('.vd-file input');
+	function setLogos(list) {
+		settings.logos = list;
+		if (!list.length) settings.logoMode = 'off';
+		save();
+		try { localStorage.setItem(LOGO_STORE, JSON.stringify(list)); }
+		catch { logoNote.textContent = 'These logos will show tonight, but there is no room to remember them for next time.'; }
+		syncLogos();
+	}
+	function syncLogos() {
+		$('.vd-logos').replaceChildren(...settings.logos.map((l) => {
+			const li = document.createElement('li'), img = new Image(), x = document.createElement('button');
+			img.src = l.src;
+			img.alt = l.name;
+			x.dataset.logo = l.id;
+			x.textContent = '✕';
+			x.setAttribute('aria-label', `Remove ${l.name}`);
+			li.append(img, x);
+			return li;
+		}));
+		root.querySelectorAll('[name="logos"]').forEach((r) => { r.checked = r.value === settings.logoMode; r.disabled = !settings.logos.length; });
+		$('[data-logo-original]').checked = settings.logoOriginal;
+	}
+	async function addLogos(files) {
+		logoNote.textContent = '';
+		const room = MAX_LOGOS - settings.logos.length, good = [], bad = [];
+		for (const file of [...files].slice(0, room)) {
+			try { good.push(await readLogo(file)); } catch { bad.push(file.name); }
+		}
+		if (good.length && settings.logoMode === 'off') settings.logoMode = 'strip';
+		setLogos([...settings.logos, ...good]);
+		if (bad.length) logoNote.textContent = `Couldn't read ${bad.join(', ')}. Use a PNG, SVG or JPG.`;
+		else if (files.length > room) logoNote.textContent = `There is room for ${MAX_LOGOS} logos. Remove one to add another.`;
+	}
+	fileInput.addEventListener('change', () => { addLogos(fileInput.files).finally(() => (fileInput.value = '')); });
+	sponsors.addEventListener('dragover', (e) => { e.preventDefault(); sponsors.classList.add('over'); });
+	sponsors.addEventListener('dragleave', (e) => { if (!sponsors.contains(e.relatedTarget)) sponsors.classList.remove('over'); });
+	sponsors.addEventListener('drop', (e) => { e.preventDefault(); sponsors.classList.remove('over'); addLogos(e.dataTransfer.files); });
+	syncLogos();
+
 	nameInput.value = settings.word;
 	nameInput.addEventListener('input', syncName);
 	$('.vd-name').addEventListener('submit', (e) => {
 		e.preventDefault();
-		const typed = nameInput.value.trim();
-		if (typed === settings.word.trim()) settings.wordOn = !settings.wordOn;
-		else { settings.word = typed; settings.wordOn = true; }
+		settings.word = nameInput.value.trim();
+		settings.wordOn = true;
 		save();
 		sync();
 	});
@@ -250,6 +301,9 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 		el.addEventListener('dblclick', () => { el.value = k === 'sensitivity' ? 1 : DEFAULTS[k]; set(); });
 	}
 	root.addEventListener('change', (e) => {
+		if (e.target.name === 'logos') { settings.logoMode = e.target.value; save(); }
+		if ('wordOn' in e.target.dataset) { settings.wordOn = e.target.checked; save(); syncName(); }
+		if ('logoOriginal' in e.target.dataset) { settings.logoOriginal = e.target.checked; save(); }
 		if (e.target.name === 'auto') { settings.auto = Number(e.target.value); changedAt = ears.frame.beat; save(); }
 		if (e.target.dataset.set === 'device') { device = e.target.value; ears.mode === 'mic' ? listen(device) : save(); }
 	});
@@ -267,11 +321,13 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 		if (!b) return;
 		if (b.dataset.do) DO[b.dataset.do]();
 		if (b.dataset.scene) pick(b.dataset.scene);
+		if (b.dataset.logo) { logoNote.textContent = ''; setLogos(settings.logos.filter((l) => l.id !== b.dataset.logo)); }
+		if (b.dataset.font) { settings.font = b.dataset.font; save(); sync(); }
 		if (b.dataset.palette) { settings.palette = b.dataset.palette; save(); sync(); }
 	});
 	const onKey = (e) => {
 		if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
-		if (e.target.matches?.('input:not([type="range"], [type="radio"]), select')) { if (e.key === 'Escape') e.target.blur(); return; }
+		if (e.target.matches?.('input:not([type="range"], [type="radio"], [type="checkbox"], [type="file"]), select')) { if (e.key === 'Escape') e.target.blur(); return; }
 		if (e.key === ' ' || e.key === 'n') e.preventDefault();
 		if (e.key === 'f') fullScreen();
 		else if (e.key === 'n') nameInput.select();
@@ -334,6 +390,7 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 	navigator.mediaDevices?.addEventListener?.('devicechange', inputs);
 	inputs().catch(() => {});
 	sync();
+	startPreview();
 	return () => {
 		gone = true;
 		cancelAnimationFrame(raf);

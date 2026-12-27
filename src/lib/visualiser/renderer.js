@@ -6,6 +6,8 @@ import { COMMON } from './common.glsl.js';
 import { SCENES } from './scenes.js';
 import { PALETTES } from './palettes.js';
 import { drawWord } from './word.js';
+import { drawLogos } from './logos.js';
+import { fontOf } from './fonts.js';
 import { BINS, ROWS } from './listener.js';
 
 const HEAD = `#version 300 es
@@ -41,7 +43,7 @@ const UP = HEAD + `uniform sampler2D uT, uAdd; uniform vec2 uPx;
 void main(){ vec2 h = uPx * .5; vec3 c = texture(uT, vUv + vec2(-h.x * 2., 0.)).rgb + texture(uT, vUv + vec2(h.x * 2., 0.)).rgb + texture(uT, vUv + vec2(0., h.y * 2.)).rgb + texture(uT, vUv - vec2(0., h.y * 2.)).rgb;
 	c += 2. * (texture(uT, vUv + h).rgb + texture(uT, vUv - h).rgb + texture(uT, vUv + vec2(h.x, -h.y)).rgb + texture(uT, vUv - vec2(h.x, -h.y)).rgb);
 	o = vec4(texture(uAdd, vUv).rgb + c / 12. * .72, 1.); }`;
-const FINAL = HEAD + `uniform sampler2D uT, uBloom; uniform float uGlowAmt, uGrain, uDim, uDropF; uniform vec2 uRes;
+const FINAL = HEAD + `uniform sampler2D uT, uBloom; uniform sampler2D uLogos; uniform float uGlowAmt, uGrain, uDim, uDropF, uLogoOn, uWall; uniform vec2 uRes; uniform vec4 uLogoBox; uniform vec3 uLogoInk;
 float h(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main(){
 	vec3 c = texture(uT, vUv).rgb + texture(uBloom, vUv).rgb * uGlowAmt * (1. + uDropF);
@@ -49,12 +51,18 @@ void main(){
 	// highlights roll off to warm white instead of clipping
 	c = max(c - .0015, 0.) * 1.15; c = c * (1. + c * .12) / (1. + c * .6);
 	c = pow(c, vec3(1. / 2.2));
+	// sponsor logos sit on top of the picture and hold still, so they stay readable
+	if (uLogoOn > .001) {
+		c *= 1. - uLogoOn * mix(.72 * smoothstep(uLogoBox.y + uLogoBox.w * 1.9, uLogoBox.y, vUv.y), .86, uWall);
+		vec2 q = (vUv - uLogoBox.xy) / uLogoBox.zw;
+		if (q.x > 0. && q.x < 1. && q.y > 0. && q.y < 1.) { vec4 l = texture(uLogos, q) * uLogoOn; c = c * (1. - l.a) + l.rgb * uLogoInk; }
+	}
 	float n = h(gl_FragCoord.xy + fract(uGrain) * 917.) + h(gl_FragCoord.yx + fract(uGrain * 1.7) * 613.) - 1.;
 	c += n * (.012 + 1. / 255.);
 	o = vec4(c * uDim, 1.);
 }`;
 
-/** settings: { scene, palette, intensity, motion, glow, trails, word, wordOn, blackout } */
+/** settings is a plain object shaped like DEFAULTS, below. */
 export function createRenderer(canvas, { small = false } = {}) {
 	const G = createGl(canvas);
 	const { gl } = G;
@@ -66,7 +74,37 @@ export function createRenderer(canvas, { small = false } = {}) {
 
 	let first = drawWord('');
 	G.word = first;
-	let wordTex = G.picture(first.canvas), wordText = '', wordMix = 0;
+	let wordTex = G.picture(first.canvas), wordKey = '', wordMix = 0, asked = '', ready = '';
+	/** Fetch the typeface (and the right alphabet of it) before the name is drawn with it. */
+	function fetchFont(key, font, text) {
+		asked = key;
+		const done = () => { if (asked === key) ready = key; };
+		Promise.race([canvas.ownerDocument.fonts.load(font.at(100), text), new Promise((r) => setTimeout(r, 2500))]).then(done, done);
+	}
+	let logoTex = null, logoKey = '', logoAsked = '', logoNext = null, logoMix = 0, logoNow = { wall: false, original: false, box: [0, 0, 1, 1] };
+	/** The logos fade out, are laid out again, and fade back in whenever the set, the layout or the screen shape changes. */
+	function updateLogos(set, dt) {
+		const on = set.logos.length && set.logoMode !== 'off', wall = set.logoMode === 'wall', shape = (W / H).toFixed(1);
+		const key = on ? [set.logoMode, set.logoOriginal, shape, ...set.logos.map((l) => l.id)].join() : '';
+		if (key === logoKey) { logoMix = Math.min(key ? 1 : 0, logoMix + dt * 1.6); return; }
+		if (key && key !== logoAsked) {
+			logoAsked = key;
+			// strip: a band along the bottom edge. wall: the middle of the picture. Both as x, y, width, height of the screen
+			const tall = Math.min(0.092, (0.066 * W) / H), box = wall ? [0.08, 0.1, 0.84, 0.8] : [0.04, 0.022, 0.92, tall];
+			drawLogos(set.logos, { mode: set.logoMode, original: set.logoOriginal, aspect: (W * box[2]) / (H * box[3]) }).then((canvas) => {
+				if (logoAsked === key) logoNext = { key, canvas, wall, original: set.logoOriginal, box };
+			});
+		}
+		logoMix = Math.max(0, logoMix - dt * 3);
+		if (logoMix > 0) return;
+		if (!key) logoKey = '';
+		else if (logoNext?.key === key) {
+			logoTex = G.picture(logoNext.canvas, logoTex ?? undefined, true);
+			logoNow = logoNext;
+			logoKey = key;
+		}
+	}
+
 	const usable = SCENES.filter((s) => !s.needs || G[s.needs]);
 	const made = {};
 	const scene = (id) => (made[id] ??= (usable.find((s) => s.id === id) ?? usable[0]).make(G));
@@ -105,13 +143,15 @@ export function createRenderer(canvas, { small = false } = {}) {
 		gl.bindTexture(gl.TEXTURE_2D, histTex);
 		gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, BINS, ROWS, gl.RED, gl.FLOAT, f.hist);
 		// the name fades out, changes, and fades back in
-		const want = set.wordOn ? set.word.trim() : '';
-		if (want !== wordText) {
+		updateLogos(set, dt);
+		const want = set.wordOn && !(set.logoMode === 'wall' && set.logos.length) ? set.word.trim() : '', key = want && `${set.font}/${want}`;
+		if (key !== wordKey) {
+			if (key && key !== asked) fetchFont(key, fontOf(set.font), want);
 			wordMix = Math.max(0, wordMix - dt * 2.4);
-			if (wordMix === 0) {
-				wordText = want;
+			if (wordMix === 0 && (!key || ready === key)) {
+				wordKey = key;
 				if (want) {
-					G.word = drawWord(want);
+					G.word = drawWord(want, fontOf(set.font));
 					G.picture(G.word.canvas, wordTex);
 				}
 			}
@@ -169,7 +209,8 @@ export function createRenderer(canvas, { small = false } = {}) {
 		dim += ((set.blackout ? 0 : 1) - dim) * (1 - Math.exp(-dt * 7));
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		gl.viewport(0, 0, W, H);
-		final.use({ uT: keepA.tex, uBloom: src.tex, uGlowAmt: 0.46 * set.glow, uGrain: f.time % 10, uDim: dim < 0.004 ? 0 : dim, uDropF: f.drop * 0.6, uRes: [W, H] });
+		const ease2 = logoMix * logoMix * (3 - 2 * logoMix);
+		final.use({ uLogos: logoTex ?? wordTex, uLogoOn: logoTex ? ease2 : 0, uWall: logoNow.wall ? 1 : 0, uLogoBox: logoNow.box, uLogoInk: logoNow.original ? [1, 1, 1] : colors[1].map((v) => v ** (1 / 2.2)), uT: keepA.tex, uBloom: src.tex, uGlowAmt: 0.46 * set.glow, uGrain: f.time % 10, uDim: dim < 0.004 ? 0 : dim, uDropF: f.drop * 0.6, uRes: [W, H] });
 		G.quad();
 	}
 	return {
@@ -186,4 +227,4 @@ export function createRenderer(canvas, { small = false } = {}) {
 	};
 }
 
-export const DEFAULTS = { scene: 'totality', palette: 'gold', intensity: 1, motion: 1, glow: 1, trails: 0.25, word: '', wordOn: true, blackout: false, auto: 32 };
+export const DEFAULTS = { scene: 'totality', palette: 'gold', intensity: 1, motion: 1, glow: 1, trails: 0.25, word: '', font: 'wide', wordOn: true, logos: [], logoMode: 'off', logoOriginal: false, blackout: false, auto: 32 };

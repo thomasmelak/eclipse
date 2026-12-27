@@ -3,6 +3,7 @@
 import { build } from 'esbuild';
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'fs';
 import { basename } from 'path';
+import { FONT_HREF } from '../src/lib/visualiser/fonts.js';
 
 rmSync('dist', { recursive: true, force: true });
 mkdirSync('dist');
@@ -39,6 +40,6 @@ for (const [entry, dir, title] of [
 	const page = await build({ entryPoints: [entry], bundle: true, minify: true, format: 'iife', target: 'es2022', write: false, tsconfigRaw: {} });
 	const js = page.outputFiles[0].text.replace(/<\/script/g, '<\\/script');
 	mkdirSync(dir, { recursive: true });
-	writeFileSync(dir + '/index.html', shell.replace('/*TITLE*/', () => title).replace('/*CSS*/', () => look).replace('/*JS*/', () => js));
+	writeFileSync(dir + '/index.html', shell.replace('/*TITLE*/', () => title).replace('/*FONTS*/', () => FONT_HREF).replace('/*CSS*/', () => look).replace('/*JS*/', () => js));
 }
 console.log('built dist/');

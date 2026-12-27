@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import '#lib/visualiser/visualiser.css';
+	import { FONT_HREF } from '#lib/visualiser/fonts.js';
 
 	let root: HTMLDivElement;
 	onMount(() => {
@@ -16,6 +17,6 @@
 	});
 </script>
 
-<svelte:head><title>Eclipse visualiser, projector</title></svelte:head>
+<svelte:head><title>Eclipse visualiser, projector</title><link rel="stylesheet" href={FONT_HREF} /></svelte:head>
 
 <div bind:this={root}></div>

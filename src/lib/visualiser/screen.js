@@ -8,7 +8,7 @@ export function mountScreen(root, { deskUrl = '../' } = {}) {
 	root.innerHTML = `<div class="vs"><canvas></canvas><p class="vs-hint" role="status"></p></div>`;
 	const box = root.querySelector('.vs'), hint = root.querySelector('.vs-hint');
 	const alone = createListener(); // with no controls it drifts quietly instead of going dark
-	let last = { ...DEFAULTS, auto: 0 }, known = null, stage = null, gone = false, lock = null, timer = 0;
+	let last = { ...DEFAULTS, auto: 0 }, known = null, stage = null, lock = null, timer = 0;
 
 	function desk() {
 		try {
@@ -53,18 +53,15 @@ export function mountScreen(root, { deskUrl = '../' } = {}) {
 	document.addEventListener('visibilitychange', stayAwake);
 	stayAwake();
 	show(7000);
-	(async () => {
-		try { await Promise.race([document.fonts.load('500 100px Unbounded'), new Promise((r) => setTimeout(r, 1500))]); } catch { /* falls back to the system font */ }
-		if (gone) return;
+	{
 		try { stage = createStage(root.querySelector('canvas'), { frame, settings }); }
 		catch (err) {
 			console.warn(err);
 			box.classList.add('awake', 'stuck');
 			hint.textContent = "The visualiser needs WebGL2. Turn on hardware acceleration in the browser's settings, then reload.";
 		}
-	})();
+	}
 	return () => {
-		gone = true;
 		stage?.stop();
 		lock?.release();
 		removeEventListener('message', onMessage);
