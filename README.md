@@ -33,6 +33,16 @@ ORIGIN=https://your-domain BOOKING_SECRET=some-long-random-string node build
 - Rules live in `src/lib/config/policy.ts` (changes close 3 days before check-in; 100% refund 14+ days out, 50% from 3 days, nothing after). These are starting values to confirm.
 - Demo bookings in dev: `ECL-LAKE1` / `selam@example.com` and `ECL-TENT2` / `dawit@example.com`.
 
+## Visualiser
+
+`/visualiser` listens to a microphone or audio interface and draws six scenes in time with the music. It opens a second window for the projector; the controls stay on the first screen.
+
+- `src/lib/visualiser/listener.js`: loudness per band, kick and hat detection, tempo, breakdowns and drops. Browser voice processing is switched off.
+- `src/lib/visualiser/scenes.js`: the scenes (plain WebGL2, no dependencies). Each one draws the DJ name in its own way.
+- `src/lib/visualiser/desk.js` and `screen.js`: the controls and the projector window. The projector window reads the controls window directly, so there is no server and nothing leaves the laptop.
+- Keys, in either window: `1` to `6` scenes, `Space` drop, `B` blackout, `T` tap tempo, `F` full screen.
+- `prototype/` builds the same source into `/visualiser/` on GitHub Pages. `prototype/tools/van-points.mjs` regenerates the van made of sparks.
+
 ## Shuttle and bus tracker
 
 - `/shuttle`: the pickup at Atmosphere (Bole), the one shared departure time, and seat sign-up. Everyone leaves together; if the crew adds a second bus at the same time, riders are placed on the first bus with room. Seats link to the attendee with the same email.
