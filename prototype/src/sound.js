@@ -175,6 +175,9 @@ export function createTechno() {
 		},
 		get level() {
 			return level;
-		}
+		},
+		// the finished mix, for anything else that wants to listen in (the visualiser)
+		context: ctx,
+		output: comp
 	};
 }

@@ -169,7 +169,8 @@ const MENU = [
 		['#/tickets', 'Tickets', 'tickets', 'One chapter, or the Eclipse family'],
 		['#/manual', 'Field manual', 'manual', 'What to pack and how the camp works'],
 		['#/record', 'The record', 'record', 'Every chapter since the first'],
-		['#/merch', 'Merch', 'merch', 'Shirts, caps and things for the tent']
+		['#/merch', 'Merch', 'merch', 'Shirts, caps and things for the tent'],
+		['./visualiser/', 'Visualiser', 'visualiser', 'Turns the music in the room into light']
 	]],
 	['Your trip', [
 		['#/bookings', 'My booking', 'bookings', 'Change or cancel your room or tent'],
@@ -332,6 +333,13 @@ const views = {
 				</div>
 				<ol class="mini-ledger">${C.CHAPTERS.slice(-3).map((c) => `<li class="${c.current ? 'now' : ''}"><b>${c.n}</b><span>${esc(c.place)}</span><em>${esc(c.dates)}</em></li>`).join('')}</ol>
 				<div class="row"><a class="btn ghost" href="#/record">Open the record</a><a class="btn ghost" href="#/manual">Read the field manual</a></div>
+			</section>
+			<section class="band-section">
+				<div class="split">
+					<h2 class="title">Put the eclipse on a wall</h2>
+					<p>The visualiser listens to the music through your microphone and draws the lake, the Rift and the eclipse in time with it. Run the controls on your laptop and the picture on a projector.</p>
+				</div>
+				<div class="row"><a class="btn" href="./visualiser/" target="_blank">Open visualiser</a></div>
 			</section>
 			<section class="band-section">
 				<div class="split">
