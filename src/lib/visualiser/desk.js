@@ -6,10 +6,11 @@ import { createPretend } from './pretend.js';
 import { createRenderer, DEFAULTS } from './renderer.js';
 import { createStage } from './stage.js';
 import { PALETTES } from './palettes.js';
-import { FONTS } from './fonts.js';
 import { readLogo, MAX_LOGOS } from './logos.js';
+import { mountFontPicker } from './font-picker.js';
+import { mountHandles } from './handles.js';
 
-const STORE = 'eclipse-visualiser', LOGO_STORE = 'eclipse-visualiser-logos';
+const STORE = 'eclipse-visualiser', LOGO_STORE = 'eclipse-visualiser-logos', FONT_STORE = 'eclipse-visualiser-fonts';
 const FADERS = [
 	['intensity', 'Reaction', 0.2, 1.6, 'How hard the picture reacts to the music'],
 	['motion', 'Movement', 0.2, 2.2, 'How fast everything drifts between beats'],
@@ -19,13 +20,13 @@ const FADERS = [
 const CHANGES = [[0, 'By hand'], [16, '16 bars'], [32, '32 bars'], [64, '64 bars']];
 
 export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {}) {
-	const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE)) ?? {}; } catch { return {}; } })();
-	const savedLogos = (() => { try { return JSON.parse(localStorage.getItem(LOGO_STORE)) ?? []; } catch { return []; } })();
-	const settings = { ...DEFAULTS, ...saved.settings, logos: savedLogos, blackout: false };
+	const read = (key, or) => { try { return JSON.parse(localStorage.getItem(key)) ?? or; } catch { return or; } };
+	const saved = read(STORE, {});
+	const settings = { ...DEFAULTS, ...saved.settings, logos: read(LOGO_STORE, []), fonts: read(FONT_STORE, []), blackout: false };
 	const ears = createListener();
 	ears.sensitivity = saved.sensitivity ?? 1;
 	let device = saved.device ?? '', screen = null, gone = false;
-	const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ settings: { ...settings, logos: undefined }, device, sensitivity: ears.sensitivity })); } catch { /* private window */ } };
+	const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ settings: { ...settings, logos: undefined, fonts: undefined }, device, sensitivity: ears.sensitivity })); } catch { /* private window */ } };
 
 	root.innerHTML = `
 	<div class="vd">
@@ -56,16 +57,18 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 					<label class="vd-fader">Sensitivity<input type="range" min="0.4" max="2.5" step="0.01" data-set="sensitivity"></label>
 				</section>
 				<section>
-					<div class="vd-row"><h2><label for="vd-name">DJ name</label></h2><label class="vd-check"><input type="checkbox" data-word-on>Show name</label></div>
-					<form class="vd-row vd-name"><input id="vd-name" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Who's playing?"><button class="vd-btn">Update</button></form>
-					<div class="vd-fonts" role="group" aria-label="Font">${FONTS.map((f) => `<button data-font="${f.id}" style='font:${f.style}'>${f.name}</button>`).join('')}</div>
+					<div class="vd-row"><h2><label for="vd-name">DJ name</label></h2><label class="vd-check"><input type="checkbox" data-tick="wordHide">Hide name</label></div>
+					<form class="vd-row vd-name"><input id="vd-name" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Add custom text"><button class="vd-btn">Update</button></form>
+					<div class="vd-field"><span aria-hidden="true">Font</span><div class="vd-font"></div></div>
 				</section>
 				<section class="vd-sponsors">
-					<h2>Sponsor logos</h2>
+					<div class="vd-row"><h2>Sponsor logos</h2><label class="vd-check vd-some"><input type="checkbox" data-tick="logoHide">Hide logos</label></div>
 					<ul class="vd-logos"></ul>
-					<div class="vd-row"><label class="vd-btn vd-file">Add logos<input type="file" accept="image/*,.svg" multiple></label><label class="vd-check"><input type="checkbox" data-logo-original>Original colours</label></div>
+					<div class="vd-row"><label class="vd-btn vd-file">Add logos<input type="file" accept="image/*,.svg" multiple></label><label class="vd-check vd-some"><input type="checkbox" data-tick="logoOriginal">Original colours</label></div>
 					<p class="vd-note vd-logo-note" role="status"></p>
-					<div class="vd-seg three" role="radiogroup" aria-label="Show logos">${[['off', 'Hidden'], ['strip', 'Strip'], ['wall', 'Full screen']].map(([v, l]) => `<label><input type="radio" name="logos" value="${v}"><span>${l}</span></label>`).join('')}</div>
+					<div class="vd-seg two vd-some" role="radiogroup" aria-label="Logo layout">${[['strip', 'Strip'], ['wall', 'Full screen']].map(([v, l]) => `<label><input type="radio" name="logos" value="${v}"><span>${l}</span></label>`).join('')}</div>
+					<label class="vd-fader vd-some">Size<input type="range" min="0.5" max="2" step="0.01" data-set="logoSize"></label>
+					<div class="vd-row vd-tip vd-some"><p>Drag a logo on the preview to move it. Pull its corner to resize it.</p><button class="vd-btn" data-do="tidy" hidden>Put back</button></div>
 				</section>
 				<section>
 					<h2>Look</h2>
@@ -213,10 +216,10 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 	function sync() {
 		root.querySelectorAll('[data-scene]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.scene === settings.scene)));
 		root.querySelectorAll('[data-palette]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.palette === settings.palette)));
-		root.querySelectorAll('[data-font]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.font === settings.font)));
 		root.querySelectorAll('[name="auto"]').forEach((r) => (r.checked = Number(r.value) === settings.auto));
 		setPressed('[data-do="blackout"]', settings.blackout);
 		$('.vd-dark').hidden = !settings.blackout;
+		handles.sync();
 		const mic = ears.mode === 'mic', demo = ears.mode === 'demo';
 		$('[data-do="listen"]').textContent = mic ? 'Stop listening' : 'Start listening';
 		$('[data-do="listen"]').classList.toggle('main', !mic);
@@ -230,17 +233,18 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 	}
 	function syncName() {
 		// typing is only a draft: the picture keeps the old name until Update is pressed
-		const typed = nameInput.value.trim(), waiting = typed !== settings.word.trim() || (!!typed && !settings.wordOn);
+		const waiting = nameInput.value.trim() !== settings.word.trim();
 		const b = $('.vd-name button');
 		b.disabled = !waiting;
 		b.classList.toggle('main', waiting);
-		$('[data-word-on]').checked = settings.wordOn;
 	}
 	// ---------------------------------------------------------------- sponsor logos
+	const handles = mountHandles($('.vd-view'), { settings: () => settings, onchange(done) { if (done) save(); syncTidy(); } });
+	const syncTidy = () => { $('[data-do="tidy"]').hidden = !handles.moved(); };
 	const sponsors = $('.vd-sponsors'), logoNote = $('.vd-logo-note'), fileInput = $('.vd-file input');
 	function setLogos(list) {
 		settings.logos = list;
-		if (!list.length) settings.logoMode = 'off';
+		for (const places of Object.values(settings.logoPlace)) for (const id in places) if (!list.some((l) => l.id === id)) delete places[id];
 		save();
 		try { localStorage.setItem(LOGO_STORE, JSON.stringify(list)); }
 		catch { logoNote.textContent = 'These logos will show tonight, but there is no room to remember them for next time.'; }
@@ -257,8 +261,10 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 			li.append(img, x);
 			return li;
 		}));
-		root.querySelectorAll('[name="logos"]').forEach((r) => { r.checked = r.value === settings.logoMode; r.disabled = !settings.logos.length; });
-		$('[data-logo-original]').checked = settings.logoOriginal;
+		root.querySelectorAll('.vd-some').forEach((el) => (el.hidden = !settings.logos.length));
+		root.querySelectorAll('[name="logos"]').forEach((r) => (r.checked = r.value === settings.logoMode));
+		handles.sync();
+		syncTidy();
 	}
 	async function addLogos(files) {
 		logoNote.textContent = '';
@@ -266,7 +272,6 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 		for (const file of [...files].slice(0, room)) {
 			try { good.push(await readLogo(file)); } catch { bad.push(file.name); }
 		}
-		if (good.length && settings.logoMode === 'off') settings.logoMode = 'strip';
 		setLogos([...settings.logos, ...good]);
 		if (bad.length) logoNote.textContent = `Couldn't read ${bad.join(', ')}. Use a PNG, SVG or JPG.`;
 		else if (files.length > room) logoNote.textContent = `There is room for ${MAX_LOGOS} logos. Remove one to add another.`;
@@ -282,7 +287,6 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 	$('.vd-name').addEventListener('submit', (e) => {
 		e.preventDefault();
 		settings.word = nameInput.value.trim();
-		settings.wordOn = true;
 		save();
 		sync();
 	});
@@ -295,15 +299,25 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 			else settings[k] = Number(el.value);
 			paint();
 			save();
+			if (k === 'logoSize') handles.sync();
 		};
 		el.addEventListener('input', set);
 		// double-click puts a fader back where it started
 		el.addEventListener('dblclick', () => { el.value = k === 'sensitivity' ? 1 : DEFAULTS[k]; set(); });
 	}
+	for (const el of root.querySelectorAll('[data-tick]')) el.checked = settings[el.dataset.tick];
+	const picker = mountFontPicker($('.vd-font'), {
+		value: settings.font, own: settings.fonts, sample: () => nameInput.value || settings.word,
+		onpick(id, own) {
+			settings.font = id;
+			settings.fonts = own;
+			save();
+			try { localStorage.setItem(FONT_STORE, JSON.stringify(own)); } catch { /* too big to remember: it still works tonight */ }
+		}
+	});
 	root.addEventListener('change', (e) => {
-		if (e.target.name === 'logos') { settings.logoMode = e.target.value; save(); }
-		if ('wordOn' in e.target.dataset) { settings.wordOn = e.target.checked; save(); syncName(); }
-		if ('logoOriginal' in e.target.dataset) { settings.logoOriginal = e.target.checked; save(); }
+		if (e.target.name === 'logos') { settings.logoMode = e.target.value; save(); syncLogos(); }
+		if (e.target.dataset.tick) { settings[e.target.dataset.tick] = e.target.checked; save(); syncLogos(); }
 		if (e.target.name === 'auto') { settings.auto = Number(e.target.value); changedAt = ears.frame.beat; save(); }
 		if (e.target.dataset.set === 'device') { device = e.target.value; ears.mode === 'mic' ? listen(device) : save(); }
 	});
@@ -314,6 +328,7 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 		demo() { ears.mode === 'demo' ? ears.stop() : ears.demo(); status(''); sync(); },
 		tap: ears.tap,
 		drop: ears.drop,
+		tidy: handles.reset,
 		blackout() { settings.blackout = !settings.blackout; sync(); }
 	};
 	root.addEventListener('click', (e) => {
@@ -322,7 +337,6 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 		if (b.dataset.do) DO[b.dataset.do]();
 		if (b.dataset.scene) pick(b.dataset.scene);
 		if (b.dataset.logo) { logoNote.textContent = ''; setLogos(settings.logos.filter((l) => l.id !== b.dataset.logo)); }
-		if (b.dataset.font) { settings.font = b.dataset.font; save(); sync(); }
 		if (b.dataset.palette) { settings.palette = b.dataset.palette; save(); sync(); }
 	});
 	const onKey = (e) => {
@@ -341,7 +355,7 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 	// ---------------------------------------------------------------- meter
 	const meter = $('.vd-meter'), moon = $('.vd-moon'), bpm = $('.vd-tempo output'), sure = $('.vd-tempo small');
 	const fit = (c) => { const r = c.getBoundingClientRect(), d = devicePixelRatio || 1, w = Math.round(r.width * d), h = Math.round(r.height * d); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } return [c.getContext('2d'), w, h, d]; };
-	let raf = 0, tick = 0, wasOpen = false, silent = 0;
+	let raf = 0, tick = 0, wasOpen = false, silent = 0, shaped = '';
 	function draw() {
 		raf = requestAnimationFrame(draw);
 		const f = frame();
@@ -382,6 +396,9 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 		silent = ears.mode === 'mic' && f.quiet ? silent + 1 : 0;
 		if (!said) note.textContent = silent > 15 ? "Listening, but it's silent. Turn the input up or pick another one." : '';
 		if (isOpen() !== wasOpen) { wasOpen = isOpen(); sync(); }
+		// the preview takes the projector's shape, so a logo sits in the same spot on both
+		const w = wasOpen && screen.innerWidth, h = wasOpen && screen.innerHeight, shape = w && h ? Math.min(2.6, Math.max(1, w / h)).toFixed(3) : '1.778';
+		if (shape !== shaped) $('.vd-view').style.setProperty('--shape', (shaped = shape));
 	}
 	raf = requestAnimationFrame(draw);
 
@@ -400,6 +417,8 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 		navigator.mediaDevices?.removeEventListener?.('devicechange', inputs);
 		ears.stop();
 		stage?.stop();
+		handles.remove();
+		picker.remove();
 		if (isOpen()) screen.close();
 		delete window.eclipseDesk;
 		root.replaceChildren();

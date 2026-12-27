@@ -46,13 +46,22 @@ vec3 sky(vec2 p, float detail){
 	hill += uGlow * smoothstep(px * 3., 0., abs(p.y - m)) * .35 * exp(-abs(p.x) * 2.);
 	return mix(col, hill, land);
 }
+// the name stands in the shallows and is lit by the eclipse: bright under the sun, burning down to embers at the ends
 vec3 letters(vec2 p, float soft){
-	// standing in the shallows, lit from behind
-	vec2 q = p - vec2(0., H + uWordSize * uWordBase - .004);
-	vec2 w = word(q);
-	vec3 face = mix(uGlow * .95, uLine * 1.15, smoothstep(-.12, .16, q.y / uWordSize));
-	face *= .72 + .5 * uKick * uLow + .25 * uLevel;
-	return face * w.x + mix(uHot, uGlow, .5) * w.y * (.30 + .5 * uKick * uLow) * soft;
+	vec2 w = standing(p, H - .004);
+	if (w.x + w.y < .004) return vec3(0.);
+	vec2 to = C() - p;
+	float near = exp(-length(to) * 2.1), up = (p.y - H) / uWordSize;
+	// the corona catches the edges that face it
+	float edge = clamp(w.x - standing(p + normalize(to) * .0055, H - .004).x, 0., 1.);
+	vec3 face = mix(uHot * .55, mix(uGlow, uLine, smoothstep(.05, .5, up)), clamp(.30 + near * 1.5, 0., 1.));
+	face *= .8 + .55 * uKick * uLow + .25 * uLevel;
+	// the sky's contour rings run on across the letters
+	float x = length(to) - R();
+	face *= .72 + .5 * lineAt(x * 30. - uFlow * .5, 30. / uPy, 1.2);
+	// wet at the waterline, where the light gathers
+	face = mix(face, uLine * (.8 + .8 * uKick * uLow), .75 * exp(-(p.y - H) * 70.));
+	return (face + uLine * edge * (.9 + 1.2 * uKick * uLow + 2. * uDrop)) * w.x + mix(uHot, uGlow, .5) * w.y * (.12 + .4 * near + .4 * uKick * uLow) * soft;
 }
 void main(){
 	float asp = uRes.x / uRes.y;
@@ -60,7 +69,7 @@ void main(){
 	vec3 col;
 	if (p.y > H) {
 		col = sky(p, 1.);
-		float w = word(p - vec2(0., H + uWordSize * uWordBase - .004)).x;
+		float w = standing(p, H - .004).x;
 		col = mix(col, col * .12, w) + letters(p, 1.);
 	} else {
 		float dy = H - p.y;
@@ -127,15 +136,26 @@ void main(){
 	col = col * behind(q, r) + eclipse(q, r, 1.);
 	o = vec4(col, 1.);
 }`;
-// the name stands in the valley, cut from the same contour lines as the hills
-const RIFT_NAME = `
+// the name is a cliff in the valley: the same contour lines, moved by the same sound, with the near hills in front of it
+const RIFT_FOOT = `
+float foot(){ return -.085 - uWordSize * uWordBase; }
+`;
+const RIFT_NAME_VERT = QUAD.replace('0., 1.); }', '(2.4 - .5) / 46. * 1.9 - 1., 1.); }'); // close enough that only the nearest banks cross it
+const RIFT_NAME = RIFT_FOOT + `
 void main(){
-	vec2 q = (vUv - .5) * vec2(uRes.x / uRes.y, 1.) * uZoom - vec2(0., -.085);
-	vec2 w = word(q);
-	float cut = .22 + .78 * lineAt(q.y * 70. - uFlow * .8, 70. / uPy, uPy / 125.);
-	vec3 col = mix(uGlow, uLine, smoothstep(-.16, .16, q.y / uWordSize)) * w.x * cut * (.9 + .6 * uKick * uLow);
-	col += mix(uHot, uGlow, .5) * w.y * (.14 + .3 * uKick * uLow);
-	o = vec4(col, clamp(w.x + w.y * .75, 0., 1.));
+	vec2 p = (vUv - .5) * vec2(uRes.x / uRes.y, 1.) * uZoom;
+	float up = p.y - foot();
+	if (up < 0.) discard;
+	vec2 w = standing(p, foot());
+	float along = clamp(abs(p.x) / max(uWordWide * uWordSize * .5, .01), 0., 1.);
+	float e = past(.03 + .7 * along, clamp(up / uWordSize, 0., 1.) * .35);
+	float cut = .16 + .84 * lineAt(up * 70. - uFlow * .8 + e * 2.4, 70. / uPy, uPy / 125.);
+	vec3 ink = mix(mix(uGlow, uLine, smoothstep(0., .5, up / uWordSize)), uHot, smoothstep(.35, .95, e) * .55);
+	vec3 col = ink * w.x * cut * (.75 + .5 * e + .6 * uKick * uLow);
+	col += mix(uHot, uGlow, .5) * w.y * (.10 + .3 * uKick * uLow);
+	// its foot stands in the haze of the valley
+	float mist = smoothstep(0., .05, up);
+	o = vec4(col, clamp(w.x + w.y * .75, 0., 1.)) * mix(.35, 1., mist);
 }`;
 const RIFT_VERT = COMMON.replace('in vec2 vUv;\nout vec4 o;', '') + `
 in vec2 aGrid;
@@ -176,7 +196,7 @@ void main(){
 	s /= uZoom;
 	gl_Position = vec4(s.x * 2. / asp, s.y * 2., (z - .5) / LEN * z * 1.9 - z, z);
 }`;
-const RIFT_FRAG = COMMON + `
+const RIFT_FRAG = COMMON + RIFT_FOOT + `
 in vec3 vW; in float vHeat; in float vFar;
 void main(){
 	float h = vW.y;
@@ -194,6 +214,9 @@ void main(){
 		vec2 p = (gl_FragCoord.xy / uRes - .5) * vec2(uRes.x / uRes.y, 1.) * uZoom;
 		float path = exp(-pow(p.x / (.09 + .22 * (.0 - p.y)), 2.));
 		col = uDeep * .7 + mix(uGlow, uLine, .25) * path * (.12 + line * (.9 + 1.1 * uKick * uLow)) + uLine * line * .07;
+		// the name, broken up in the water at its foot
+		vec2 m = vec2(p.x + (wv - .6) * .012, foot() + (foot() - p.y) * .8);
+		if (m.y > foot()) { vec2 w = standing(m, foot()); col += (mix(uGlow, uLine, .3) * w.x * (.25 + .5 * line) + uGlow * w.y * .12) * exp(-(m.y - foot()) * 7.) * (.7 + .5 * uKick * uLow); }
 	} else {
 		float f = h * 5.5;
 		float w = max(hw * 5.5, 1e-4);
@@ -214,7 +237,7 @@ void main(){
 function rift(G) {
 	const { gl } = G;
 	const sky = G.program(QUAD, COMMON + RIFT_SKY);
-	const land = G.program(RIFT_VERT, RIFT_FRAG), name = G.program(QUAD, COMMON + RIFT_NAME);
+	const land = G.program(RIFT_VERT, RIFT_FRAG), name = G.program(RIFT_NAME_VERT, COMMON + RIFT_NAME);
 	const NX = 260, NY = 190;
 	const vao = gl.createVertexArray();
 	gl.bindVertexArray(vao);
@@ -248,13 +271,14 @@ function rift(G) {
 			land.use(u, { uScroll: ((f.rows + f.rowFrac) * 46 * 0.97) / 128 % 5000 });
 			gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_INT, 0);
 			gl.bindVertexArray(G.vao);
+			if (u.uWordOn > 0.003) {
+				gl.enable(gl.BLEND);
+				gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+				name.use(u);
+				G.quad();
+				gl.disable(gl.BLEND);
+			}
 			gl.disable(gl.DEPTH_TEST);
-			if (u.uWordOn < 0.003) return;
-			gl.enable(gl.BLEND);
-			gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-			name.use(u);
-			G.quad();
-			gl.disable(gl.BLEND);
 		}
 	};
 }
@@ -336,8 +360,14 @@ void main(){
 				float zig = mod(tg.x + e2 * sign(sp.y) + floor(uBeat) * 2. + 4000., 8.);
 				band = yarn(abs(zig - 4.) < e2 * .8 ? 1. : e2 < 1.5 ? 2. : 0., floor(tg.x / 8.), uMid, 0.);
 			} else {
-				float w = texture(uWord, (tg + .5) * thp / (uWordSize * vec2(4., 1.)) + .5).r;
-				band = w > .45 ? mix(uGlow, uLine, .75) * (.95 + .45 * uKick * uLow) : mix(uDeep, uHot, .07) * .9;
+				// as it goes, each row of thread is pulled out to one side or the other
+				float pull = gone(), side = mod(tg.y, 2.) < 1. ? 1. : -1., own = h21(vec2(tg.y, 4.));
+				float slip = side * pow(clamp(pull * 1.5 - own * .5, 0., 1.), 2.) * asp * 1.1;
+				float w = word((tg + .5) * thp - vec2(floor(slip / thp) * thp, 0.)).x;
+				// the shuttle runs through on the beat and lights the threads it passes
+				float shuttle = exp(-abs(sp.x / asp - side * (fract(uBeat * .5 + own * .12) - .5) * 1.3) * 16.);
+				vec3 lit = mix(uGlow, uLine, .6 + .4 * uKick * uLow) * (.72 + .3 * uKick * uLow + 1.1 * shuttle * uLevel);
+				band = w > .45 ? lit : mix(uDeep, uHot, .07) * (.9 + 1.4 * shuttle * uLevel * step(.6, own));
 			}
 			float o2 = mod(tg.x + tg.y + 4000., 2.);
 			float tw2 = cos((o2 < .5 ? tf.y : tf.x) * PI);
@@ -350,7 +380,7 @@ void main(){
 }`;
 
 // ------------------------------------------------------------------ 4. embers: sparks from the fire that gather into the things we came with
-const EMBER_SIM = COMMON.replace('out vec4 o;', 'layout(location=0) out vec4 oPos; layout(location=1) out vec4 oVel;') + `
+const EMBER_CURL = COMMON.replace('out vec4 o;', 'layout(location=0) out vec4 oPos; layout(location=1) out vec4 oVel;') + `
 uniform sampler2D uPos, uVel, uFrom, uTo, uWordPts; uniform float uDt, uMorph, uYaw, uYawTo, uHit, uCount;
 vec3 curl(vec3 p){
 	const float e = .15;
@@ -359,6 +389,11 @@ vec3 curl(vec3 p){
 	float g = noise(p + vec3(e, 0., 0.) + 53.) - noise(p - vec3(e, 0., 0.) + 53.), h = noise(p + vec3(0., e, 0.) + 7.) - noise(p - vec3(0., e, 0.) + 7.);
 	return vec3(a - b, c - d, g - h) / (2. * e);
 }
+`;
+const SMOULDER = `
+float smoulder(float r1, float r2){ return r2 < .15 ? fract(uTime * (.12 + .2 * r1) + r1 * 17.) : 0.; }
+`;
+const EMBER_SIM = EMBER_CURL + SMOULDER + `
 vec3 turn(vec3 p, float a){ return vec3(p.x * cos(a) + p.z * sin(a), p.y, -p.x * sin(a) + p.z * cos(a)); }
 void main(){
 	ivec2 at = ivec2(gl_FragCoord.xy);
@@ -377,28 +412,40 @@ void main(){
 	T.y += .10 + .06 * uWordOn;
 	T *= 1. - .10 * uWordOn * (1. - flat_ * .5);
 	bool letter = r2 < .42 * step(.02, uWordOn);
-	if (letter) { vec2 w = texelFetch(uWordPts, at, 0).xy * uWordSize; T = vec3(w.x, w.y - .305, 0.) * 1.0; }
-	float hold = letter ? 1. : 1. - .985 * smoothstep(.15, .9, uBreak);
+	float hold = 1. - .985 * smoothstep(.15, .9, uBreak);
 	hold *= smoothstep(0., .25, abs(mine - .5)) * .85 + .15;
+	if (letter) {
+		vec2 w = texelFetch(uWordPts, at, 0).xy;
+		T = vec3(w * uWordSize - vec2(0., .305), 0.);
+		// fire crosses the name whenever the sparks let go: in a breakdown, and as they change shape
+		float along = clamp(w.x / max(uWordWide, .1) + .5 + (noise(vec3(w * 7., 3.)) - .5) * .5, 0., 1.);
+		float burn = smoothstep(along * .7, along * .7 + .3, uApart);
+		burn = max(burn, smoothstep(along * .5, along * .5 + .12, uMorph) * (1. - smoothstep(along * .5 + .36, along * .5 + .5, uMorph)));
+		// and it always smoulders: sparks lift off the letters, die, and light again where they began
+		float life = smoulder(r1, r2);
+		burn = max(burn, smoothstep(.45, .55, life));
+		if (life > 0. && life < uDt * .4 && uApart < .5) { P.xyz = T; V.xyz = vec3(0.); }
+		hold = 1. - .985 * burn;
+	}
 	float loose = step(.93, r2) * (letter ? 0. : 1.); // a few never settle
 	vec3 pos = P.xyz, vel = V.xyz;
 	vec3 acc = (T - pos) * 70. * hold * (1. - loose);
-	acc += curl(pos * 2.3 + vec3(0., -uTime * .12, uTime * .07)) * (letter ? .12 : .2 + .5 * uMid + 3. * (1. - hold) + 2.6 * loose);
-	acc.y += (1. - hold * (1. - loose)) * (.35 + .5 * r1);
+	acc += curl(pos * 2.3 + vec3(0., -uTime * .12, uTime * .07)) * (.12 + (letter ? 0. : .08 + .5 * uMid) + 3. * (1. - hold) + 2.6 * loose);
+	acc.y += (1. - hold * (1. - loose)) * (.35 + .5 * r1) * (letter ? 1.8 : 1.);
 	acc -= (pos - vec3(0., .05, 0.)) * vec3(.9, .55, .9) * (1. - hold) * (1. - loose); // adrift, but still around the fire
 	float drag = mix(1.3, 10., hold * (1. - loose));
 	vel += acc * uDt;
 	// each kick throws some of them off
 	vec3 out_ = normalize(vec3(pos.xy - vec2(0., .1), pos.z + (r1 - .5) * .4) + 1e-4);
-	vel += out_ * uHit * (letter ? .25 : 1.) * (pow(r1, 5.) * 3.2 + .05) * (r2 < .5 ? 1. : .3);
+	vel += out_ * uHit * (letter ? .35 : 1.) * (pow(r1, 5.) * 3.2 + .05) * (r2 < .5 ? 1. : .3);
 	vel *= exp(-drag * uDt);
 	pos += vel * uDt;
 	// sparks that drift off come back up from the fire
 	if (pos.y > .85 || abs(pos.x) > 1.5 || length(pos) > 2.4) { pos = vec3((r1 - .5) * .5, -.62, (r2 - .5) * .4); vel = vec3(0., .2, 0.); }
-	oPos = vec4(pos, letter ? 1. : 0.);
+	oPos = vec4(pos, letter ? 1. + smoothstep(.01, .22, length(pos - T)) : 0.); // 1 is part of a letter, 2 has burned free of it
 	oVel = vec4(vel, mix(V.w, length(vel), .2));
 }`;
-const EMBER_VERT = COMMON.replace('in vec2 vUv;\nout vec4 o;', '') + `
+const EMBER_VERT = COMMON.replace('in vec2 vUv;\nout vec4 o;', '') + SMOULDER + `
 uniform sampler2D uPos, uVel; uniform int uSide;
 out vec3 vCol; out float vSoft;
 void main(){
@@ -414,10 +461,13 @@ void main(){
 	gl_PointSize = max(size, 1.);
 	float dim = min(size, 1.); dim *= dim;
 	vec3 c = mix(uGlow, uLine, smoothstep(.55, 1., r2));
-	c = mix(c, uHot, smoothstep(.12, .7, heat) * .85 * (1. - P.w));
-	c = mix(c, mix(uGlow, uLine, .7), P.w);
+	float letter = step(.5, P.w), loose = letter * (P.w - 1.);
+	c = mix(c, uHot, smoothstep(.12, .7, heat) * .85 * (1. - letter));
+	// letters glow like coals: brightest at the top, red where a spark has just left
+	c = mix(c, mix(mix(uGlow, uLine, .05 + .55 * r2 * r2), uHot, loose * .85), letter);
+	float ash = letter * smoothstep(.72, .98, smoulder(h21(vec2(at) + .5), h21(vec2(at.yx) + 91.5)));
 	float tw = .6 + .4 * sin(uTime * (3. + 9. * r) + r2 * 40.);
-	vCol = c * dim * tw * (P.w > .5 ? .55 : mix(.12, .66, smoothstep(.93, 1.08, persp))) * (.8 + .5 * uLevel + .6 * uKick * uLow + 1.2 * uDrop);
+	vCol = c * dim * tw * (letter > .5 ? mix(.55, .4, loose) * (1. - ash) : mix(.12, .66, smoothstep(.93, 1.08, persp))) * (.8 + .5 * uLevel + .6 * uKick * uLow + 1.2 * uDrop);
 	vSoft = size;
 }`;
 const EMBER_FRAG = `#version 300 es

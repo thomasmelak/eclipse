@@ -1,0 +1,119 @@
+// @ts-nocheck
+// Handles over a live picture: drag a sponsor logo to move it, pull its corner to resize it.
+import { layoutLogos } from './logos.js';
+
+const SNAP = 7; // pixels
+/** box covers the picture exactly. settings() returns the live settings; onchange(done) is called as they are edited. */
+export function mountHandles(box, { settings, onchange }) {
+	const layer = document.createElement('div');
+	layer.className = 'vh';
+	const across = document.createElement('i'), down = document.createElement('i');
+	across.className = 'vh-line across';
+	down.className = 'vh-line down';
+	across.hidden = down.hidden = true;
+	layer.append(across, down);
+	box.append(layer);
+
+	const items = new Map();
+	let spots = [], aspect = 16 / 9, held = null;
+	const mode = () => (settings().logoMode === 'wall' ? 'wall' : 'strip');
+	function sync() {
+		const s = settings(), r = layer.getBoundingClientRect();
+		if (r.width > 1 && r.height > 1) aspect = r.width / r.height;
+		spots = s.logoHide || s.blackout ? [] : layoutLogos(s, aspect);
+		for (const [id, el] of items) if (!spots.some((p) => p.id === id)) { el.remove(); items.delete(id); }
+		for (const p of spots) {
+			let el = items.get(p.id);
+			if (!el) {
+				el = document.createElement('div');
+				el.className = 'vh-item';
+				el.tabIndex = 0;
+				el.dataset.id = p.id;
+				el.setAttribute('role', 'group');
+				el.setAttribute('aria-label', `${p.name}. Arrow keys move it, plus and minus resize it.`);
+				el.append(Object.assign(document.createElement('i'), { className: 'vh-grip' }));
+				items.set(p.id, el);
+				layer.append(el);
+			}
+			el.style.cssText = `left:${(p.x - p.w / 2) * 100}%;top:${(p.y - p.h / 2) * 100}%;width:${p.w * 100}%;height:${p.h * 100}%`;
+		}
+	}
+	function put(id, place, done) {
+		const s = settings(), all = { ...s.logoPlace[mode()] };
+		if (place) all[id] = place;
+		else delete all[id];
+		s.logoPlace = { ...s.logoPlace, [mode()]: all };
+		sync();
+		onchange(done);
+	}
+	/** Pull a centre onto the middle of the picture, or into line with another logo. */
+	function snap(v, lines, span, guide, side) {
+		const hit = lines.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a), 0.5);
+		const on = Math.abs(hit - v) * span < SNAP;
+		guide.hidden = !on;
+		guide.style[side] = `${hit * 100}%`;
+		return on ? hit : v;
+	}
+	function onDown(e) {
+		const el = e.target.closest('.vh-item');
+		if (!el || e.button) return;
+		e.preventDefault();
+		el.focus({ preventScroll: true });
+		const p = spots.find((q) => q.id === el.dataset.id);
+		held = { el, p, sx: e.clientX, sy: e.clientY, size: e.target.className === 'vh-grip', moved: false };
+		el.setPointerCapture(e.pointerId);
+		el.classList.add('held');
+	}
+	function onMove(e) {
+		if (!held) return;
+		const r = layer.getBoundingClientRect(), { p } = held, dx = (e.clientX - held.sx) / r.width, dy = (e.clientY - held.sy) / r.height;
+		if (!held.moved && Math.hypot(e.clientX - held.sx, e.clientY - held.sy) < 3) return;
+		held.moved = true;
+		if (held.size) {
+			// the opposite corner stays where it is
+			const left = p.x - p.w / 2, top = p.y - p.h / 2;
+			const most = Math.min((1 - left) / p.w, (1 - top) / p.h), least = Math.min(1, 0.02 / p.h);
+			const f = Math.max(least, Math.min(most, Math.max((p.w + dx) / p.w, (p.h + dy) / p.h)));
+			put(p.id, { x: left + (p.w * f) / 2, y: top + (p.h * f) / 2, k: p.k * f });
+		} else {
+			const rest = spots.filter((q) => q.id !== p.id);
+			const x = snap(p.x + dx, rest.map((q) => q.x), r.width, down, 'left'), y = snap(p.y + dy, rest.map((q) => q.y), r.height, across, 'top');
+			put(p.id, { x, y, k: p.k });
+		}
+	}
+	function onUp() {
+		if (!held) return;
+		held.el.classList.remove('held');
+		across.hidden = down.hidden = true;
+		if (held.moved) onchange(true);
+		held = null;
+	}
+	function onKey(e) {
+		const p = spots.find((q) => q.id === e.target.dataset?.id);
+		if (!p || e.metaKey || e.ctrlKey || e.altKey) return;
+		const step = e.shiftKey ? 0.04 : 0.005, go = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+		const grow = { '+': 1.05, '=': 1.05, '-': 1 / 1.05 }[e.key];
+		if (e.key === 'Escape') return e.target.blur();
+		if (!go && !grow) return;
+		e.preventDefault();
+		e.stopPropagation();
+		put(p.id, { x: p.x + (go?.[0] ?? 0), y: p.y + (go?.[1] ?? 0), k: Math.max(0.2, Math.min(12, p.k * (grow ?? 1))) }, true);
+	}
+	// double-click sends a logo back to its place in the line
+	const onDouble = (e) => { const el = e.target.closest('.vh-item'); if (el) { e.stopPropagation(); put(el.dataset.id, null, true); } };
+	layer.addEventListener('pointerdown', onDown);
+	layer.addEventListener('pointermove', onMove);
+	layer.addEventListener('pointerup', onUp);
+	layer.addEventListener('pointercancel', onUp);
+	layer.addEventListener('keydown', onKey);
+	layer.addEventListener('dblclick', onDouble);
+	const watch = new ResizeObserver(sync);
+	watch.observe(layer);
+	return {
+		sync,
+		/** Has anything been moved in the layout on screen? */
+		moved: () => Object.keys(settings().logoPlace[mode()] ?? {}).length > 0,
+		reset() { const s = settings(); s.logoPlace = { ...s.logoPlace, [mode()]: {} }; sync(); onchange(true); },
+		remove() { watch.disconnect(); layer.remove(); }
+	};
+}

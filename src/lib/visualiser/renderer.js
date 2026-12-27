@@ -6,8 +6,8 @@ import { COMMON } from './common.glsl.js';
 import { SCENES } from './scenes.js';
 import { PALETTES } from './palettes.js';
 import { drawWord } from './word.js';
-import { drawLogos } from './logos.js';
-import { fontOf } from './fonts.js';
+import { drawLogo, layoutLogos } from './logos.js';
+import { fontOf, addFace } from './fonts.js';
 import { BINS, ROWS } from './listener.js';
 
 const HEAD = `#version 300 es
@@ -43,7 +43,7 @@ const UP = HEAD + `uniform sampler2D uT, uAdd; uniform vec2 uPx;
 void main(){ vec2 h = uPx * .5; vec3 c = texture(uT, vUv + vec2(-h.x * 2., 0.)).rgb + texture(uT, vUv + vec2(h.x * 2., 0.)).rgb + texture(uT, vUv + vec2(0., h.y * 2.)).rgb + texture(uT, vUv - vec2(0., h.y * 2.)).rgb;
 	c += 2. * (texture(uT, vUv + h).rgb + texture(uT, vUv - h).rgb + texture(uT, vUv + vec2(h.x, -h.y)).rgb + texture(uT, vUv - vec2(h.x, -h.y)).rgb);
 	o = vec4(texture(uAdd, vUv).rgb + c / 12. * .72, 1.); }`;
-const FINAL = HEAD + `uniform sampler2D uT, uBloom; uniform sampler2D uLogos; uniform float uGlowAmt, uGrain, uDim, uDropF, uLogoOn, uWall; uniform vec2 uRes; uniform vec4 uLogoBox; uniform vec3 uLogoInk;
+const FINAL = HEAD + `uniform sampler2D uT, uBloom; uniform float uGlowAmt, uGrain, uDim, uDropF, uWall;
 float h(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main(){
 	vec3 c = texture(uT, vUv).rgb + texture(uBloom, vUv).rgb * uGlowAmt * (1. + uDropF);
@@ -51,16 +51,19 @@ void main(){
 	// highlights roll off to warm white instead of clipping
 	c = max(c - .0015, 0.) * 1.15; c = c * (1. + c * .12) / (1. + c * .6);
 	c = pow(c, vec3(1. / 2.2));
-	// sponsor logos sit on top of the picture and hold still, so they stay readable
-	if (uLogoOn > .001) {
-		c *= 1. - uLogoOn * mix(.72 * smoothstep(uLogoBox.y + uLogoBox.w * 1.9, uLogoBox.y, vUv.y), .86, uWall);
-		vec2 q = (vUv - uLogoBox.xy) / uLogoBox.zw;
-		if (q.x > 0. && q.x < 1. && q.y > 0. && q.y < 1.) { vec4 l = texture(uLogos, q) * uLogoOn; c = c * (1. - l.a) + l.rgb * uLogoInk; }
-	}
+	c *= 1. - .86 * uWall; // steps back behind a full screen of sponsors
 	float n = h(gl_FragCoord.xy + fract(uGrain) * 917.) + h(gl_FragCoord.yx + fract(uGrain * 1.7) * 613.) - 1.;
 	c += n * (.012 + 1. / 255.);
 	o = vec4(c * uDim, 1.);
 }`;
+// logos go on last and hold still, so they stay readable
+const CARD_V = `#version 300 es
+uniform vec4 uBox; out vec2 vUv;
+void main(){ vUv = vec2(gl_VertexID & 1, gl_VertexID >> 1); gl_Position = vec4(uBox.xy + (vUv * 2. - 1.) * uBox.zw, 0., 1.); }`;
+const LOGO = HEAD + `uniform sampler2D uT; uniform vec3 uInk; uniform float uOn;
+void main(){ vec4 l = texture(uT, vUv) * uOn; o = vec4(l.rgb * uInk, l.a); }`;
+const SHADE = HEAD + `uniform vec2 uHalf; uniform float uSoft, uOn;
+void main(){ vec2 p = abs(vUv - .5) * 2. * (uHalf + uSoft); float d = length(max(p - uHalf, 0.)) / uSoft; o = vec4(0., 0., 0., uOn * pow(max(1. - d, 0.), 2.2)); }`;
 
 /** settings is a plain object shaped like DEFAULTS, below. */
 export function createRenderer(canvas, { small = false } = {}) {
@@ -70,7 +73,7 @@ export function createRenderer(canvas, { small = false } = {}) {
 	G.vao = gl.getParameter(gl.VERTEX_ARRAY_BINDING);
 	const specTex = G.texture(BINS, 1, gl.R16F, gl.RED, gl.FLOAT, new Float32Array(BINS));
 	const histTex = G.texture(BINS, ROWS, gl.R16F, gl.RED, gl.FLOAT, new Float32Array(BINS * ROWS), { wrapT: gl.REPEAT });
-	const cross = G.program(QUAD, CROSS), trails = G.program(QUAD, TRAILS), down = G.program(QUAD, DOWN), up = G.program(QUAD, UP), final = G.program(QUAD, FINAL);
+	const cross = G.program(QUAD, CROSS), trails = G.program(QUAD, TRAILS), down = G.program(QUAD, DOWN), up = G.program(QUAD, UP), final = G.program(QUAD, FINAL), logo = G.program(CARD_V, LOGO), shade = G.program(CARD_V, SHADE);
 
 	let first = drawWord('');
 	G.word = first;
@@ -79,30 +82,52 @@ export function createRenderer(canvas, { small = false } = {}) {
 	function fetchFont(key, font, text) {
 		asked = key;
 		const done = () => { if (asked === key) ready = key; };
-		Promise.race([canvas.ownerDocument.fonts.load(font.at(100), text), new Promise((r) => setTimeout(r, 2500))]).then(done, done);
+		Promise.race([addFace(font, canvas.ownerDocument).then(() => canvas.ownerDocument.fonts.load(font.at(100), text)), new Promise((r) => setTimeout(r, 2500))]).then(done, done);
 	}
-	let logoTex = null, logoKey = '', logoAsked = '', logoNext = null, logoMix = 0, logoNow = { wall: false, original: false, box: [0, 0, 1, 1] };
-	/** The logos fade out, are laid out again, and fade back in whenever the set, the layout or the screen shape changes. */
+	const sprites = new Map(); // one per logo and colouring: { tex, box, on }
+	let wallMix = 0, making = false;
+	/** Each logo is drawn on its own, so it can glide to a new place, and fade when it is added, hidden or recoloured. */
 	function updateLogos(set, dt) {
-		const on = set.logos.length && set.logoMode !== 'off', wall = set.logoMode === 'wall', shape = (W / H).toFixed(1);
-		const key = on ? [set.logoMode, set.logoOriginal, shape, ...set.logos.map((l) => l.id)].join() : '';
-		if (key === logoKey) { logoMix = Math.min(key ? 1 : 0, logoMix + dt * 1.6); return; }
-		if (key && key !== logoAsked) {
-			logoAsked = key;
-			// strip: a band along the bottom edge. wall: the middle of the picture. Both as x, y, width, height of the screen
-			const tall = Math.min(0.092, (0.066 * W) / H), box = wall ? [0.08, 0.1, 0.84, 0.8] : [0.04, 0.022, 0.92, tall];
-			drawLogos(set.logos, { mode: set.logoMode, original: set.logoOriginal, aspect: (W * box[2]) / (H * box[3]) }).then((canvas) => {
-				if (logoAsked === key) logoNext = { key, canvas, wall, original: set.logoOriginal, box };
-			});
+		const boxes = set.logoHide ? [] : layoutLogos(set, W / H), wall = set.logoMode === 'wall' && boxes.length > 0;
+		wallMix += ((wall ? 1 : 0) - wallMix) * (1 - Math.exp(-dt * 5));
+		const colour = set.logoOriginal ? 'own' : 'ink', glide = 1 - Math.exp(-dt * 16);
+		for (const l of set.logos) {
+			const key = `${l.id}/${colour}`;
+			if (sprites.has(key) || making) continue;
+			// one at a time, between frames, so a dozen new logos never freeze the picture
+			making = true;
+			const s = { id: l.id, colour, tex: null, box: null, on: 0 };
+			sprites.set(key, s);
+			drawLogo(l, set.logoOriginal).then((c) => { s.canvas = c; }, () => {}).finally(() => { making = false; });
 		}
-		logoMix = Math.max(0, logoMix - dt * 3);
-		if (logoMix > 0) return;
-		if (!key) logoKey = '';
-		else if (logoNext?.key === key) {
-			logoTex = G.picture(logoNext.canvas, logoTex ?? undefined, true);
-			logoNow = logoNext;
-			logoKey = key;
+		for (const [key, s] of sprites) {
+			if (s.canvas) { s.tex = G.picture(s.canvas, undefined, true); s.canvas = null; }
+			const goal = s.colour === colour && s.tex && boxes.find((b) => b.id === s.id);
+			if (goal && s.box) for (const v of ['x', 'y', 'w', 'h']) s.box[v] += (goal[v] - s.box[v]) * glide;
+			else if (goal) s.box = { ...goal };
+			s.on = Math.min(1, Math.max(0, s.on + (goal ? dt * 3 : -dt * 4)));
+			if (s.on === 0 && !goal) s.box = null;
+			if (s.on === 0 && s.tex && !set.logos.some((l) => l.id === s.id)) { gl.deleteTexture(s.tex); sprites.delete(key); }
 		}
+	}
+	function paintLogos(light) {
+		const shown = [...sprites.values()].filter((s) => s.tex && s.box && s.on > 0);
+		if (!shown.length || !light) return;
+		gl.enable(gl.BLEND);
+		gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+		const place = ({ x, y, w, h }, more = 0) => [x * 2 - 1, 1 - y * 2, w + (more * 2 * H) / W, h + more * 2];
+		// a soft shadow first, so a logo still reads over the brightest part of the picture
+		for (const s of shown) if (s.colour === 'ink') {
+			const m = 0.07 + s.box.h * 0.4;
+			shade.use({ uBox: place(s.box, m), uHalf: [(s.box.w / 2) * (W / H), s.box.h / 2], uSoft: m, uOn: s.on * 0.32 * (1 - wallMix) });
+			gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+		}
+		const ink = colors[1].map((v) => v ** (1 / 2.2));
+		for (const s of shown) {
+			logo.use({ uBox: place(s.box), uT: s.tex, uInk: (s.colour === 'ink' ? ink : [1, 1, 1]).map((v) => v * light), uOn: s.on * s.on * (3 - 2 * s.on) });
+			gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+		}
+		gl.disable(gl.BLEND);
 	}
 
 	const usable = SCENES.filter((s) => !s.needs || G[s.needs]);
@@ -132,6 +157,15 @@ export function createRenderer(canvas, { small = false } = {}) {
 		}
 	}
 
+	let apart = 0, broken = 0;
+	/** In a breakdown the name comes apart with the scene. If no drop has come after a while it drifts back, so a long quiet stretch still has a name on it. */
+	function takeApart(brk, dt) {
+		broken = brk > 0.4 ? broken + dt : 0;
+		const goal = broken > 9 ? 0.12 : brk * brk * (3 - 2 * brk);
+		apart += (goal - apart) * (1 - Math.exp(-dt * (broken > 9 ? 0.6 : 5)));
+		return apart < 0.002 ? 0 : apart;
+	}
+
 	let now = null, before = null, k = 1, colors = null, dim = 0;
 	const tuned = {};
 	function render(f, set, dt) {
@@ -144,14 +178,14 @@ export function createRenderer(canvas, { small = false } = {}) {
 		gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, BINS, ROWS, gl.RED, gl.FLOAT, f.hist);
 		// the name fades out, changes, and fades back in
 		updateLogos(set, dt);
-		const want = set.wordOn && !(set.logoMode === 'wall' && set.logos.length) ? set.word.trim() : '', key = want && `${set.font}/${want}`;
+		const want = !set.wordHide && !(set.logoMode === 'wall' && set.logos.length && !set.logoHide) ? set.word.trim() : '', key = want && `${set.font}/${want}`;
 		if (key !== wordKey) {
-			if (key && key !== asked) fetchFont(key, fontOf(set.font), want);
+			if (key && key !== asked) fetchFont(key, fontOf(set.font, set.fonts), want);
 			wordMix = Math.max(0, wordMix - dt * 2.4);
 			if (wordMix === 0 && (!key || ready === key)) {
 				wordKey = key;
 				if (want) {
-					G.word = drawWord(want, fontOf(set.font));
+					G.word = drawWord(want, fontOf(set.font, set.fonts));
 					G.picture(G.word.canvas, wordTex);
 				}
 			}
@@ -177,7 +211,7 @@ export function createRenderer(canvas, { small = false } = {}) {
 			uHigh: Math.min(1.3, f.high * amp), uLevel: f.level * Math.min(1.2, amp), uKick: f.kick * Math.min(1.3, amp), uBeat: f.beat % 4096,
 			uDrop: f.drop * f.drop, uBreak: f.brk * f.brk * (3 - 2 * f.brk), uDeep: colors[0], uLine: colors[1], uGlow: colors[2], uHot: colors[3],
 			uSpec: specTex, uHist: histTex, uHead: (f.row + 0.5 + f.rowFrac - 1) / ROWS, uWord: wordTex,
-			uWordBase: G.word.base, uWordOn: wordMix * wordMix * (3 - 2 * wordMix), uWordSize: Math.min(0.33, (asp * 0.9) / (4 * Math.max(G.word.width, 0.1)))
+			uApart: takeApart(f.brk, dt), uWordWide: G.word.width * 4, uWordBase: G.word.base, uWordOn: wordMix * wordMix * (3 - 2 * wordMix), uWordSize: Math.min(0.33, (asp * 0.9) / (4 * Math.max(G.word.width, 0.1)))
 		});
 		scene(now).draw(u, sceneA, f, dt);
 		let out = sceneA;
@@ -209,9 +243,10 @@ export function createRenderer(canvas, { small = false } = {}) {
 		dim += ((set.blackout ? 0 : 1) - dim) * (1 - Math.exp(-dt * 7));
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		gl.viewport(0, 0, W, H);
-		const ease2 = logoMix * logoMix * (3 - 2 * logoMix);
-		final.use({ uLogos: logoTex ?? wordTex, uLogoOn: logoTex ? ease2 : 0, uWall: logoNow.wall ? 1 : 0, uLogoBox: logoNow.box, uLogoInk: logoNow.original ? [1, 1, 1] : colors[1].map((v) => v ** (1 / 2.2)), uT: keepA.tex, uBloom: src.tex, uGlowAmt: 0.46 * set.glow, uGrain: f.time % 10, uDim: dim < 0.004 ? 0 : dim, uDropF: f.drop * 0.6, uRes: [W, H] });
+		const light = dim < 0.004 ? 0 : dim;
+		final.use({ uWall: wallMix, uT: keepA.tex, uBloom: src.tex, uGlowAmt: 0.46 * set.glow, uGrain: f.time % 10, uDim: light, uDropF: f.drop * 0.6 });
 		G.quad();
+		paintLogos(light);
 	}
 	return {
 		size, render, scene, gl, scenes: usable,
@@ -227,4 +262,4 @@ export function createRenderer(canvas, { small = false } = {}) {
 	};
 }
 
-export const DEFAULTS = { scene: 'totality', palette: 'gold', intensity: 1, motion: 1, glow: 1, trails: 0.25, word: '', font: 'wide', wordOn: true, logos: [], logoMode: 'off', logoOriginal: false, blackout: false, auto: 32 };
+export const DEFAULTS = { scene: 'totality', palette: 'gold', intensity: 1, motion: 1, glow: 1, trails: 0.25, word: '', font: 'wide', fonts: [], wordHide: false, logos: [], logoMode: 'strip', logoHide: false, logoOriginal: false, logoSize: 1, logoPlace: {}, blackout: false, auto: 32 };

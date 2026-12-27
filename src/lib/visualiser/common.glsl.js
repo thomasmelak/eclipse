@@ -6,7 +6,7 @@ uniform vec2 uRes;
 uniform float uTime, uFlow, uLow, uMid, uHigh, uLevel, uKick, uBeat, uDrop, uBreak;
 uniform vec3 uDeep, uLine, uGlow, uHot;
 uniform sampler2D uSpec, uHist, uWord;
-uniform float uZoom, uPy, uHead, uWordOn, uWordSize, uWordBase;
+uniform float uZoom, uPy, uHead, uWordOn, uWordSize, uWordBase, uWordWide, uApart;
 in vec2 vUv;
 out vec4 o;
 const float PI = 3.14159265;
@@ -32,8 +32,14 @@ float lineAt(float f, float w, float px){ float d = abs(fract(f - .5) - .5) / ma
 vec2 word(vec2 q){
 	vec2 uv = q / (uWordSize * vec2(4., 1.)) + .5;
 	if (uWordOn < .003 || uv.x < 0. || uv.x > 1. || uv.y < 0. || uv.y > 1.) return vec2(0.);
-	return texture(uWord, uv).rg * uWordOn;
+	// the mip level is worked out, not left to the graphics card, which guesses wrong along the edge of the rectangle and draws it as a thin frame
+	return textureLod(uWord, uv, max(log2(512. / (uWordSize * uPy)), 0.)).rg;
 }
+// How far the name has left the picture: 0 is all there, 1 is gone. It arrives and leaves in the scene's own way
+// (out of the lake, off the loom), and a breakdown takes it apart until the drop.
+float gone(){ return 1. - uWordOn * (1. - uApart); }
+// the same name standing on the line y = floor_, sinking below it as it goes; only ask above that line
+vec2 standing(vec2 p, float floor_){ return word(p - vec2(0., floor_ + uWordSize * (uWordBase - gone() * (uWordBase + .5)))); }
 
 // everything behind the moon goes dark; multiply a background by this before adding the eclipse
 float behind(vec2 q, float R){ return smoothstep(R - 1.5 / uPy, R + 1.5 / uPy, length(q)); }

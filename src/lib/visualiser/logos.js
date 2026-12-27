@@ -1,7 +1,7 @@
 // @ts-nocheck
-// Sponsor logos: cleans up whatever file arrives, and lays the set out as a strip or a full-screen wall.
+// Sponsor logos: cleans up whatever file arrives, draws it for the picture, and decides where each one sits.
 export const MAX_LOGOS = 12;
-const BOX_W = 720, BOX_H = 360;
+const BOX_W = 1000, BOX_H = 500;
 
 function load(src) {
 	return new Promise((done, fail) => {
@@ -13,7 +13,7 @@ function load(src) {
 }
 const lum = (r, g, b) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 
-/** Read an image file into { id, name, src }: background removed if it is a flat colour, margins trimmed, sized for a projector. */
+/** Read an image file into { id, name, ratio, src }: background removed if it is a flat colour, margins trimmed, sized for a projector. */
 export async function readLogo(file) {
 	const url = URL.createObjectURL(file);
 	try {
@@ -47,7 +47,7 @@ export async function readLogo(file) {
 		const o = out.getContext('2d');
 		o.imageSmoothingQuality = 'high';
 		o.drawImage(c, x0, y0, w, h, 0, 0, out.width, out.height);
-		return { id: Math.random().toString(36).slice(2), name: file.name.replace(/\.\w+$/, ''), src: out.toDataURL('image/png') };
+		return { id: Math.random().toString(36).slice(2), name: file.name.replace(/\.\w+$/, ''), ratio: out.width / out.height, src: out.toDataURL('image/png') };
 	} finally { URL.revokeObjectURL(url); }
 }
 
@@ -94,34 +94,46 @@ function tone(img) {
 	return n ? s / n : 1;
 }
 
-/** Lay the logos out on a transparent canvas shaped like the area they fill. mode: 'strip' or 'wall'. */
-export async function drawLogos(logos, { mode, original, aspect }) {
-	const imgs = (await Promise.all(logos.map((l) => load(l.src).catch(() => null)))).filter(Boolean);
-	const c = document.createElement('canvas');
-	c.width = 2048;
-	c.height = Math.max(16, Math.round(2048 / aspect));
-	const g = c.getContext('2d'), n = imgs.length;
-	if (!n) return c;
+const CARD = 3.2; // width to height of the card behind a logo in its own colours
+/** One logo ready for the picture: a stencil to be tinted, or its own colours on a card. */
+export async function drawLogo(logo, original) {
+	const img = await load(logo.src);
+	if (!original) return stencil(img);
+	const c = document.createElement('canvas'), g = c.getContext('2d');
+	c.width = 1200;
+	c.height = 1200 / CARD;
+	// its own colours need a ground they were made for: cream under dark logos, black under light ones
+	g.fillStyle = tone(img) < 0.62 ? '#ece6d9' : '#0b0b0a';
+	g.beginPath();
+	g.roundRect(0, 0, c.width, c.height, c.height * 0.14);
+	g.fill();
+	const [w, h] = fit(logo.ratio, c.width * 0.84, c.height * 0.74);
 	g.imageSmoothingQuality = 'high';
-	const rows = mode === 'strip' || n <= 3 ? 1 : n <= 8 ? 2 : 3;
-	const per = Math.ceil(n / rows), rowH = c.height / rows, pad = original ? 0.16 : 0;
-	const cellW = Math.min(c.width / per, mode === 'strip' ? c.height * 4.2 : rowH * 2.4);
-	const boxW = cellW * (mode === 'strip' ? 0.74 : 0.68), boxH = rowH * (mode === 'strip' ? 0.92 : 0.42);
-	imgs.forEach((img, i) => {
-		const row = Math.floor(i / per), inRow = Math.min(per, n - row * per);
-		const x = c.width / 2 + ((i % per) - (inRow - 1) / 2) * cellW, y = (row + 0.5) * rowH;
-		const w0 = img.naturalWidth, h0 = img.naturalHeight, bw = boxW * (1 - pad), bh = boxH * (1 - pad * 1.6);
-		// equal area rather than equal height, so a wide wordmark and a round badge look the same size
-		const s = Math.min(bw / w0, bh / h0, Math.sqrt((bw * bh * 0.42) / (w0 * h0)));
-		const w = w0 * s, h = h0 * s;
-		if (original) {
-			// its own colours need a ground they were made for: cream under dark logos, black under light ones
-			g.fillStyle = tone(img) < 0.62 ? '#ece6d9' : '#0b0b0a';
-			g.beginPath();
-			g.roundRect(x - boxW / 2, y - boxH / 2, boxW, boxH, boxH * 0.14);
-			g.fill();
-		}
-		g.drawImage(original ? img : stencil(img), x - w / 2, y - h / 2, w, h);
-	});
+	g.drawImage(img, (c.width - w) / 2, (c.height - h) / 2, w, h);
 	return c;
+}
+/** Equal area rather than equal height, so a wide wordmark and a round badge look the same size. */
+function fit(ratio, w, h) {
+	const tall = Math.min(w / ratio, h, Math.sqrt((w * h * 0.42) / ratio));
+	return [tall * ratio, tall];
+}
+
+/**
+ * Where every logo sits on a screen of this shape: { id, name, x, y, w, h, k }, centre and size as fractions of the
+ * screen, y from the top. A logo that was moved by hand keeps its place; k is how much it was resized.
+ */
+export function layoutLogos({ logos, logoMode, logoOriginal, logoSize, logoPlace }, aspect) {
+	const n = logos.length, wall = logoMode === 'wall', placed = logoPlace[wall ? 'wall' : 'strip'] ?? {};
+	const rows = wall ? (n <= 3 ? 1 : n <= 8 ? 2 : 3) : n <= 7 ? 1 : 2, per = Math.ceil(n / rows);
+	// lengths here are in screen heights, so the screen is `aspect` wide and 1 tall
+	const rowH = wall ? 0.8 / rows : Math.min(0.092, 0.066 * aspect) * logoSize, top = wall ? 0.1 : 0.978 - rows * rowH;
+	const cellW = Math.min((aspect * (wall ? 0.84 : 0.92)) / per, rowH * (wall ? 2.4 : 4.2));
+	const boxW = cellW * (wall ? Math.min(0.94, 0.68 * logoSize) : 0.74), boxH = rowH * (wall ? Math.min(0.9, 0.42 * logoSize) : 0.92);
+	return logos.map(({ id, name, ratio }, i) => {
+		const row = Math.floor(i / per), inRow = Math.min(per, n - row * per), own = placed[id], k = own?.k ?? 1;
+		const wide = Math.min(boxW, boxH * CARD), [w0, h0] = logoOriginal ? [wide, wide / CARD] : fit(ratio, boxW, boxH);
+		const w = (w0 * k) / aspect, h = h0 * k;
+		const inside = (v, size) => (size >= 1 ? 0.5 : Math.min(1 - size / 2, Math.max(size / 2, v)));
+		return { id, name, k, w, h, x: inside(own?.x ?? 0.5 + (((i % per) - (inRow - 1) / 2) * cellW) / aspect, w), y: inside(own?.y ?? top + (row + 0.5) * rowH, h) };
+	});
 }
