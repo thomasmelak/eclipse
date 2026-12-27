@@ -6,7 +6,6 @@ import { COMMON } from './common.glsl.js';
 import { SCENES } from './scenes.js';
 import { PALETTES } from './palettes.js';
 import { drawWord } from './word.js';
-import { drawLogo, layoutLogos } from './logos.js';
 import { fontOf, addFace } from './fonts.js';
 import { BINS, ROWS } from './listener.js';
 
@@ -25,7 +24,7 @@ void main(){
 	vec3 a = texture(uA, vUv).rgb, b = texture(uB, vUv).rgb;
 	vec2 dir = p / max(d, 1e-4);
 	float x = max(d - outer, 0.);
-	float ray = .4 + .9 * fbm(vec3(dir * 5., uTime * .5));
+	float ray = .4 + .9 * fbm(vec3(dir * 5., uK * 1.5));
 	a = a * smoothstep(0., .25, x + .02) + mix(uLine, uGlow, smoothstep(0., .06, x)) * exp(-x * 11. / ray) * smoothstep(0., .08, uK) * (1. - smoothstep(.7, .85, uK));
 	float in_ = smoothstep(inner + px, inner - px, d) * step(.001, inner);
 	vec3 c = mix(vec3(0.), a, smoothstep(outer - px, outer + px, d));
@@ -33,8 +32,9 @@ void main(){
 	c += uLine * exp(-abs(d - inner) * 90.) * .8 * step(.001, inner) * (1. - uK);
 	o = vec4(c, 1.);
 }`;
+// alpha says where light may linger, now and a moment ago
 const TRAILS = HEAD + `uniform sampler2D uNew, uOld; uniform float uKeep, uGrow;
-void main(){ vec3 n = texture(uNew, vUv).rgb; vec3 p = texture(uOld, (vUv - .5) * uGrow + .5).rgb; o = vec4(max(n, p * uKeep), 1.); }`;
+void main(){ vec4 n = texture(uNew, vUv), p = texture(uOld, (vUv - .5) * uGrow + .5); float hold = min(n.a, 1.); o = vec4(max(n.rgb, p.rgb * uKeep * p.a * hold), hold); }`;
 const DOWN = HEAD + `uniform sampler2D uT; uniform vec2 uPx; uniform float uFirst;
 void main(){ vec2 h = uPx * .5;
 	vec3 c = texture(uT, vUv).rgb * 4. + texture(uT, vUv - h).rgb + texture(uT, vUv + h).rgb + texture(uT, vUv + vec2(h.x, -h.y)).rgb + texture(uT, vUv - vec2(h.x, -h.y)).rgb;
@@ -43,11 +43,24 @@ const UP = HEAD + `uniform sampler2D uT, uAdd; uniform vec2 uPx;
 void main(){ vec2 h = uPx * .5; vec3 c = texture(uT, vUv + vec2(-h.x * 2., 0.)).rgb + texture(uT, vUv + vec2(h.x * 2., 0.)).rgb + texture(uT, vUv + vec2(0., h.y * 2.)).rgb + texture(uT, vUv - vec2(0., h.y * 2.)).rgb;
 	c += 2. * (texture(uT, vUv + h).rgb + texture(uT, vUv - h).rgb + texture(uT, vUv + vec2(h.x, -h.y)).rgb + texture(uT, vUv - vec2(h.x, -h.y)).rgb);
 	o = vec4(texture(uAdd, vUv).rgb + c / 12. * .72, 1.); }`;
-const FINAL = HEAD + `uniform sampler2D uT, uBloom; uniform float uGlowAmt, uGrain, uDim, uDropF, uWall, uPush;
+// The last pass is drawn with every pixel the screen has, however many the scene was drawn with.
+const FINAL = HEAD + `uniform sampler2D uT, uBloom; uniform vec2 uSize; uniform float uGlowAmt, uGrain, uDim, uDropF, uWall, uPush;
 float h(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+// scales the scene up along smooth curves instead of straight lines, and keeps the result within its neighbours so no edge gets a halo
+vec3 sharp(vec2 uv){
+	vec2 p = uv * uSize, c = floor(p - .5) + .5, f = p - c;
+	vec2 w0 = f * (-.5 + f * (1. - .5 * f)), w1 = 1. + f * f * (-2.5 + 1.5 * f), w2 = f * (.5 + f * (2. - 1.5 * f)), w3 = f * f * (-.5 + .5 * f);
+	vec2 w12 = w1 + w2, a = (c - 1.) / uSize, b = (c + w2 / w12) / uSize, d = (c + 2.) / uSize;
+	vec3 s = texture(uT, vec2(b.x, a.y)).rgb * w12.x * w0.y + texture(uT, vec2(a.x, b.y)).rgb * w0.x * w12.y + texture(uT, b).rgb * w12.x * w12.y
+		+ texture(uT, vec2(d.x, b.y)).rgb * w3.x * w12.y + texture(uT, vec2(b.x, d.y)).rgb * w12.x * w3.y;
+	s /= w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+	ivec2 i = ivec2(c - .5), top = ivec2(uSize) - 1;
+	vec3 t0 = texelFetch(uT, clamp(i, ivec2(0), top), 0).rgb, t1 = texelFetch(uT, clamp(i + ivec2(1, 0), ivec2(0), top), 0).rgb, t2 = texelFetch(uT, clamp(i + ivec2(0, 1), ivec2(0), top), 0).rgb, t3 = texelFetch(uT, clamp(i + 1, ivec2(0), top), 0).rgb;
+	return clamp(s, min(min(t0, t1), min(t2, t3)), max(max(t0, t1), max(t2, t3)));
+}
 void main(){
 	vec2 at = (vUv - .5) * (1. - uPush) + .5; // the whole picture leans in on each sound
-	vec3 c = texture(uT, at).rgb + texture(uBloom, at).rgb * uGlowAmt * (1. + uDropF);
+	vec3 c = sharp(at) + texture(uBloom, at).rgb * uGlowAmt * (1. + uDropF);
 	vec2 e = (vUv - .5); c *= 1. - dot(e, e) * .55;
 	// highlights roll off to warm white instead of clipping
 	c = max(c - .0015, 0.) * 1.15; c = c * (1. + c * .12) / (1. + c * .6);
@@ -57,14 +70,6 @@ void main(){
 	c += n * (.012 + 1. / 255.);
 	o = vec4(c * uDim, 1.);
 }`;
-// logos go on last and hold still, so they stay readable
-const CARD_V = `#version 300 es
-uniform vec4 uBox; out vec2 vUv;
-void main(){ vUv = vec2(gl_VertexID & 1, gl_VertexID >> 1); gl_Position = vec4(uBox.xy + (vUv * 2. - 1.) * uBox.zw, 0., 1.); }`;
-const LOGO = HEAD + `uniform sampler2D uT; uniform vec3 uInk; uniform float uOn;
-void main(){ vec4 l = texture(uT, vUv) * uOn; o = vec4(l.rgb * uInk, l.a); }`;
-const SHADE = HEAD + `uniform vec2 uHalf; uniform float uSoft, uOn;
-void main(){ vec2 p = abs(vUv - .5) * 2. * (uHalf + uSoft); float d = length(max(p - uHalf, 0.)) / uSoft; o = vec4(0., 0., 0., uOn * pow(max(1. - d, 0.), 2.2)); }`;
 
 /** settings is a plain object shaped like DEFAULTS, below. */
 export function createRenderer(canvas, { small = false } = {}) {
@@ -73,8 +78,8 @@ export function createRenderer(canvas, { small = false } = {}) {
 	G.small = small;
 	G.vao = gl.getParameter(gl.VERTEX_ARRAY_BINDING);
 	const specTex = G.texture(BINS, 1, gl.R16F, gl.RED, gl.FLOAT, new Float32Array(BINS));
-	const histTex = G.texture(BINS, ROWS, gl.R16F, gl.RED, gl.FLOAT, new Float32Array(BINS * ROWS), { wrapT: gl.REPEAT });
-	const cross = G.program(QUAD, CROSS), trails = G.program(QUAD, TRAILS), down = G.program(QUAD, DOWN), up = G.program(QUAD, UP), final = G.program(QUAD, FINAL), logo = G.program(CARD_V, LOGO), shade = G.program(CARD_V, SHADE);
+	const histTex = G.texture(BINS, ROWS, gl.RG16F, gl.RG, gl.FLOAT, new Float32Array(BINS * ROWS * 2), { wrapT: gl.REPEAT });
+	const cross = G.program(QUAD, CROSS), trails = G.program(QUAD, TRAILS), down = G.program(QUAD, DOWN), up = G.program(QUAD, UP), final = G.program(QUAD, FINAL);
 
 	let first = drawWord('');
 	G.word = first;
@@ -85,63 +90,21 @@ export function createRenderer(canvas, { small = false } = {}) {
 		const done = () => { if (asked === key) ready = key; };
 		Promise.race([addFace(font, canvas.ownerDocument).then(() => canvas.ownerDocument.fonts.load(font.at(100), text)), new Promise((r) => setTimeout(r, 2500))]).then(done, done);
 	}
-	const sprites = new Map(); // one per logo and colouring: { tex, box, on }
-	let wallMix = 0, making = false;
-	/** Each logo is drawn on its own, so it can glide to a new place, and fade when it is added, hidden or recoloured. */
-	function updateLogos(set, dt) {
-		const boxes = set.logoHide ? [] : layoutLogos(set, W / H), wall = set.logoMode === 'wall' && boxes.length > 0;
-		wallMix += ((wall ? 1 : 0) - wallMix) * (1 - Math.exp(-dt * 5));
-		const colour = set.logoOriginal ? 'own' : 'ink', glide = 1 - Math.exp(-dt * 16);
-		for (const l of set.logos) {
-			const key = `${l.id}/${colour}`;
-			if (sprites.has(key) || making) continue;
-			// one at a time, between frames, so a dozen new logos never freeze the picture
-			making = true;
-			const s = { id: l.id, colour, tex: null, box: null, on: 0 };
-			sprites.set(key, s);
-			drawLogo(l, set.logoOriginal).then((c) => { s.canvas = c; }, () => {}).finally(() => { making = false; });
-		}
-		for (const [key, s] of sprites) {
-			if (s.canvas) { s.tex = G.picture(s.canvas, undefined, true); s.canvas = null; }
-			const goal = s.colour === colour && s.tex && boxes.find((b) => b.id === s.id);
-			if (goal && s.box) for (const v of ['x', 'y', 'w', 'h']) s.box[v] += (goal[v] - s.box[v]) * glide;
-			else if (goal) s.box = { ...goal };
-			s.on = Math.min(1, Math.max(0, s.on + (goal ? dt * 3 : -dt * 4)));
-			if (s.on === 0 && !goal) s.box = null;
-			if (s.on === 0 && s.tex && !set.logos.some((l) => l.id === s.id)) { gl.deleteTexture(s.tex); sprites.delete(key); }
-		}
-	}
-	function paintLogos(light) {
-		const shown = [...sprites.values()].filter((s) => s.tex && s.box && s.on > 0);
-		if (!shown.length || !light) return;
-		gl.enable(gl.BLEND);
-		gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-		const place = ({ x, y, w, h }, more = 0) => [x * 2 - 1, 1 - y * 2, w + (more * 2 * H) / W, h + more * 2];
-		// a soft shadow first, so a logo still reads over the brightest part of the picture
-		for (const s of shown) if (s.colour === 'ink') {
-			const m = 0.07 + s.box.h * 0.4;
-			shade.use({ uBox: place(s.box, m), uHalf: [(s.box.w / 2) * (W / H), s.box.h / 2], uSoft: m, uOn: s.on * 0.32 * (1 - wallMix) });
-			gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-		}
-		const ink = colors[1].map((v) => v ** (1 / 2.2));
-		for (const s of shown) {
-			logo.use({ uBox: place(s.box), uT: s.tex, uInk: (s.colour === 'ink' ? ink : [1, 1, 1]).map((v) => v * light), uOn: s.on * s.on * (3 - 2 * s.on) });
-			gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-		}
-		gl.disable(gl.BLEND);
-	}
+	let wallMix = 0;
 
 	const usable = SCENES.filter((s) => !s.needs || G[s.needs]);
 	const made = {};
 	const scene = (id) => (made[id] ??= (usable.find((s) => s.id === id) ?? usable[0]).make(G));
 
-	let W = 0, H = 0, sceneA, sceneB, mixT, keepA, keepB, ups = [], downs = [];
-	function size(w, h) {
+	let W = 0, H = 0, fullW = 0, fullH = 0, sceneA, sceneB, mixT, keepA, keepB, ups = [], downs = [];
+	/** w by h is the screen; scale is how much of that the scenes are drawn at. Logos, text and grain always get all of it. */
+	function size(w, h, scale = 1) {
+		if (fullW !== w || fullH !== h) { fullW = canvas.width = w; fullH = canvas.height = h; }
+		w = Math.max(2, Math.round(w * scale));
+		h = Math.max(2, Math.round(h * scale));
 		if (w === W && h === H) return;
 		W = w;
 		H = h;
-		canvas.width = w;
-		canvas.height = h;
 		for (const t of [sceneA, sceneB, mixT, keepA, keepB, ...ups, ...downs]) t?.free();
 		sceneA = G.target(w, h, 'color', { depth: true });
 		sceneB = G.target(w, h, 'color', { depth: true });
@@ -159,11 +122,11 @@ export function createRenderer(canvas, { small = false } = {}) {
 	}
 
 	let apart = 0, broken = 0;
-	/** In a breakdown the name comes apart with the scene. If no drop has come after a while it drifts back, so a long quiet stretch still has a name on it. */
-	function takeApart(brk, dt) {
+	/** In a breakdown the name comes apart with the scene, a riser starts to gather it and the drop puts it back. If no drop has come after a while it drifts back, so a long quiet stretch still has a name on it. */
+	function takeApart({ brk, rise }, dt) {
 		broken = brk > 0.4 ? broken + dt : 0;
-		const goal = broken > 9 ? 0.12 : brk * brk * (3 - 2 * brk);
-		apart += (goal - apart) * (1 - Math.exp(-dt * (broken > 9 ? 0.6 : 5)));
+		const goal = (broken > 14 ? 0.12 : brk * brk * (3 - 2 * brk)) * (1 - 0.7 * rise);
+		apart += (goal - apart) * (1 - Math.exp(-dt * (broken > 14 ? 0.6 : 5)));
 		return apart < 0.002 ? 0 : apart;
 	}
 
@@ -176,10 +139,11 @@ export function createRenderer(canvas, { small = false } = {}) {
 		gl.bindTexture(gl.TEXTURE_2D, specTex);
 		gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, BINS, 1, gl.RED, gl.FLOAT, f.spec);
 		gl.bindTexture(gl.TEXTURE_2D, histTex);
-		gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, BINS, ROWS, gl.RED, gl.FLOAT, f.hist);
+		gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, BINS, ROWS, gl.RG, gl.FLOAT, f.hist);
+		const wall = set.logoMode === 'wall' && set.logos.length > 0 && !set.logoHide; // sponsors fill the screen, and the picture steps back
+		wallMix += ((wall ? 1 : 0) - wallMix) * (1 - Math.exp(-dt * 5));
 		// the name fades out, changes, and fades back in
-		updateLogos(set, dt);
-		const want = !set.wordHide && !(set.logoMode === 'wall' && set.logos.length && !set.logoHide) ? set.word.trim() : '', key = want && `${set.font}/${want}`;
+		const want = !set.wordHide && !wall ? set.word.trim() : '', key = want && `${set.font}/${want}`;
 		if (key !== wordKey) {
 			if (key && key !== asked) fetchFont(key, fontOf(set.font, set.fonts), want);
 			wordMix = Math.max(0, wordMix - dt * 2.4);
@@ -208,11 +172,11 @@ export function createRenderer(canvas, { small = false } = {}) {
 		// on a tall phone the scenes step back until the eclipse fits across
 		const zoom = Math.min(2, Math.max(1, (0.85 * H) / W)), asp = (W / H) * zoom;
 		const u = Object.assign(tuned, {
-			uRes: [W, H], uZoom: zoom, uPy: H / zoom, uTime: f.time % 3600, uFlow: (f.flow * set.motion) % 3600, uLow: Math.min(1.3, f.low * amp), uMid: Math.min(1.3, f.mid * amp),
+			uRes: [W, H], uZoom: zoom, uPy: H / zoom, uFlow: (f.flow * set.motion) % 3600, uTide: (f.tide * set.motion) % 3600, uPlay: f.play, uRise: f.rise, uOpen: f.open, uWave: f.wave, uLow: Math.min(1.3, f.low * amp), uMid: Math.min(1.3, f.mid * amp),
 			uHigh: Math.min(1.3, f.high * amp), uLevel: f.level * Math.min(1.2, amp), uLoud: Math.min(1.3, f.loud * amp), uHit: Math.min(1.4, f.hit * amp), uReact: amp, uBeat: f.beat % 4096,
 			uDrop: f.drop * f.drop, uBreak: f.brk * f.brk * (3 - 2 * f.brk), uDeep: colors[0], uLine: colors[1], uGlow: colors[2], uHot: colors[3],
 			uSpec: specTex, uHist: histTex, uHead: (f.row + 0.5 + f.rowFrac - 1) / ROWS, uWord: wordTex,
-			uApart: takeApart(f.brk, dt), uWordWide: G.word.width * 4, uWordBase: G.word.base, uWordOn: wordMix * wordMix * (3 - 2 * wordMix), uWordSize: Math.min(0.33, (asp * 0.9) / (4 * Math.max(G.word.width, 0.1)))
+			uApart: takeApart(f, dt * Math.max(f.play, f.drop)), uWordWide: G.word.width * 4, uWordBase: G.word.base, uWordOn: wordMix * wordMix * (3 - 2 * wordMix), uWordSize: Math.min(0.33, (asp * 0.9) / (4 * Math.max(G.word.width, 0.1)))
 		});
 		scene(now).draw(u, sceneA, f, dt);
 		let out = sceneA;
@@ -225,7 +189,8 @@ export function createRenderer(canvas, { small = false } = {}) {
 		}
 		// light left behind
 		keepB.bind();
-		trails.use({ uNew: out.tex, uOld: keepA.tex, uKeep: set.trails > 0.01 ? (0.55 + 0.42 * set.trails) ** (dt * 60) : 0, uGrow: 1 - 0.10 * set.trails * dt * (1 + 2 * f.hit) });
+		
+		trails.use({ uNew: out.tex, uOld: keepA.tex, uKeep: set.trails > 0.01 ? (0.55 + 0.42 * set.trails) ** (dt * 60) : 0, uGrow: 1 - 0.10 * set.trails * dt * (0.2 + f.loud + 2 * f.hit) * Math.max(f.play, f.drop) });
 		G.quad();
 		[keepA, keepB] = [keepB, keepA];
 		let src = keepA;
@@ -243,11 +208,10 @@ export function createRenderer(canvas, { small = false } = {}) {
 		}
 		dim += ((set.blackout ? 0 : 1) - dim) * (1 - Math.exp(-dt * 7));
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-		gl.viewport(0, 0, W, H);
+		gl.viewport(0, 0, fullW, fullH);
 		const light = dim < 0.004 ? 0 : dim;
-		final.use({ uWall: wallMix, uT: keepA.tex, uBloom: src.tex, uPush: 0.02 * u.uHit + 0.012 * u.uLow, uGlowAmt: (0.36 + 0.14 * u.uLoud + 0.12 * u.uHit) * set.glow, uGrain: f.time % 10, uDim: light, uDropF: f.drop * 0.6 });
+		final.use({ uSize: [W, H], uWall: wallMix, uT: keepA.tex, uBloom: src.tex, uPush: 0.028 * u.uHit + 0.016 * u.uLow + 0.05 * f.rise * f.rise, uGlowAmt: (0.27 + 0.12 * u.uLoud + 0.14 * u.uHit) * set.glow, uGrain: f.flow % 10, uDim: light, uDropF: f.drop * 0.6 });
 		G.quad();
-		paintLogos(light);
 	}
 	return {
 		size, render, scene, gl, scenes: usable,
@@ -263,4 +227,4 @@ export function createRenderer(canvas, { small = false } = {}) {
 	};
 }
 
-export const DEFAULTS = { scene: 'totality', palette: 'gold', intensity: 1, motion: 1, glow: 1, trails: 0.25, word: '', font: 'wide', fonts: [], wordHide: false, logos: [], logoMode: 'strip', logoHide: false, logoOriginal: false, logoSize: 1, logoPlace: {}, blackout: false, auto: 32 };
+export const DEFAULTS = { scene: 'totality', palette: 'gold', intensity: 1, motion: 1, glow: 1, trails: 0.25, word: '', font: 'wide', fonts: [], wordHide: false, logos: [], logoMode: 'strip', logoHide: false, logoInk: 'original', logoSize: 1, logoPlace: {}, texts: [], blackout: false, auto: 32 };

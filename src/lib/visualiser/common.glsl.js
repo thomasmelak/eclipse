@@ -3,8 +3,11 @@ export const COMMON = `#version 300 es
 precision highp float;
 precision highp sampler2D;
 uniform vec2 uRes;
-// uHit jumps with every sound that starts, uLoud follows the volume, the rest are slower or one part of the range
-uniform float uTime, uFlow, uLow, uMid, uHigh, uLevel, uLoud, uHit, uReact, uBeat, uDrop, uBreak;
+// uHit jumps with every sound that starts, uLoud follows the volume, the rest are slower or one part of the range.
+// There is no clock here that runs by itself: uFlow, uTide and uBeat only move while there is music.
+uniform float uFlow, uTide, uPlay, uLow, uMid, uHigh, uLevel, uLoud, uHit, uReact, uBeat;
+// the story: breakdown, riser (0 to .95, and the drop does the rest), drop, seconds since it, how far the moon is off the sun
+uniform float uBreak, uRise, uDrop, uWave, uOpen;
 uniform vec3 uDeep, uLine, uGlow, uHot;
 uniform sampler2D uSpec, uHist, uWord;
 uniform float uZoom, uPy, uHead, uWordOn, uWordSize, uWordBase, uWordWide, uApart;
@@ -26,6 +29,10 @@ float fbm(vec3 p){ float s = 0., a = .5; for (int i = 0; i < 4; i++) { s += a * 
 float spec(float x){ return min(texture(uSpec, vec2(x, .5)).r * uReact, 1.3); }
 // what the spectrum was, age 0 (now) to 1 (four seconds ago)
 float past(float x, float age){ return min(texture(uHist, vec2(x, uHead - age)).r * uReact, 1.3); }
+// the same, smoothed into long curves for lines to follow
+float drift(float x, float age){ return min(texture(uHist, vec2(x, uHead - age)).g * uReact, 1.3); }
+// the way round from the top of a circle to the bottom, the same on both sides, with no corner where the sides meet
+float round_(vec2 q){ return .5 - .5 * q.y / max(length(q), 1e-4); }
 // a crisp line wherever f crosses a whole number; w is how fast f changes per pixel
 float lineAt(float f, float w, float px){ float d = abs(fract(f - .5) - .5) / max(w, 1e-5); return 1. - smoothstep(px * .5, px * .5 + 1., d); }
 
@@ -43,63 +50,84 @@ float gone(){ return 1. - uWordOn * (1. - uApart); }
 // and each letter stretched by its own part of the spectrum
 vec2 standing(vec2 p, float floor_){
 	float x = p.x / max(uWordWide * uWordSize, .01) + .5;
-	float tall = 1. + (spec(.05 + .7 * clamp(x, 0., 1.)) - .3) * .34 + .06 * uHit;
+	float tall = 1. + spec(.05 + .7 * clamp(x, 0., 1.)) * .42 + .08 * uHit;
 	return word(vec2(p.x, floor_ + (p.y - floor_) / tall) - vec2(0., floor_ + uWordSize * (uWordBase - gone() * (uWordBase + .5))));
 }
 
 // everything behind the moon goes dark; multiply a background by this before adding the eclipse
 float behind(vec2 q, float R){ return smoothstep(R - 1.5 / uPy, R + 1.5 / uPy, length(q)); }
 
-// Total eclipse. q is measured from the middle of the moon, R is its radius.
-// In a breakdown the moon slides off and a blade of sun appears; on the drop it slams back and the diamond flares.
-vec3 eclipse(vec2 q, float R, float detail){
-	float d = length(q);
+// The eclipse, laid over bg. q is measured from the middle of the sun, R is its radius, and far is how strong its light
+// stays away from the rim.
+// The moon's place is the music's: over the sun in a groove, off it in a breakdown, sliding back as a riser climbs.
+// It comes in from the lower left, so the last of the sun to go is the diamond, upper right, as on the posters.
+float hold = 1.; // how much light may linger on this pixel: none on the moon or on land, whose edges have to stay clean
+const vec2 AWAY = vec2(-.639, -.769);
+vec3 eclipse(vec3 bg, vec2 q, float R, float detail, float far){
+	float d = length(q), px = 1.5 / uPy;
 	vec2 dir = q / max(d, 1e-4);
 	float x = max(d - R, 0.) / R;
-	float a = abs(atan(q.x, q.y)) / PI;
-	float s = spec(.03 + .8 * a);
-	// long streamers, bent slightly as they leave the sun
-	float bend = .16 * x * sin(dir.x * 3. + dir.y * 2.);
-	vec2 dd = mat2(cos(bend), -sin(bend), sin(bend), cos(bend)) * dir;
-	float stream = fbm(vec3(dd * 2.6, x * .22 - uFlow * .10));
-	stream = smoothstep(.34, .74, stream);
-	float fine = noise(vec3(dd * 13., x * .5 - uFlow * .35)) * .6 + noise(vec3(dd * 41., x * .7 - uFlow * .5)) * .4 * detail;
-	fine = mix(.62, smoothstep(.18, .86, fine) * 1.25, .85);
-	float reach = .15 + .85 * stream * (.22 + 1.5 * s) + .26 * uHit + .16 * uLoud + .7 * uDrop;
-	float cor = exp(-x / reach * 1.55) * fine * (.55 + .5 * stream) * (.6 + .8 * s);
-	cor += .75 * exp(-x * 9.) + .05 / (1. + x * x * 9.);
-	cor *= (.72 + .42 * uHit + .3 * uLoud + 1.6 * uDrop) * (1. - .55 * uBreak);
-	// three contour lines ride the spectrum round the sun, each a moment older than the one inside it
-	float waves = 0.;
-	for (int i = 0; i < 3; i++) {
-		float k = float(i), at = .10 + .13 * k + .42 * past(.03 + .8 * a, .012 + .03 * k) * smoothstep(0., .06, a) * smoothstep(1., .94, a);
-		waves += exp(-abs(x - at) * uPy * R * .55) * (.8 - .22 * k);
+	float a = round_(q);
+	float s = spec(.03 + .8 * a), whole = 1. - uOpen;
+	vec2 m = q - AWAY * R * 1.22 * uOpen;
+	float md = length(m), Rm = R * 1.006;
+	vec3 col = vec3(0.);
+	if (md > Rm - 2. * px) { // nothing below shows through the moon
+		// long streamers, bent slightly as they leave the sun
+		float bend = .16 * x * sin(dir.x * 3. + dir.y * 2.);
+		vec2 dd = mat2(cos(bend), -sin(bend), sin(bend), cos(bend)) * dir;
+		float stream = fbm(vec3(dd * 2.6, x * .22 - uFlow * .13));
+		stream = smoothstep(.34, .74, stream);
+		float fine = noise(vec3(dd * 13., x * .5 - uFlow * .4)) * .6 + (detail > .5 ? noise(vec3(dd * 41., x * .7 - uFlow * .55)) * .4 : 0.);
+		fine = mix(.62, smoothstep(.18, .86, fine) * 1.25, .85);
+		float reach = .10 + (.25 + .75 * stream) * (.05 + 1.7 * s) + .30 * uHit + .20 * uLoud + 1.1 * uDrop;
+		float cor = exp(-x / reach * 1.55) * fine * (.5 + .5 * stream) * (.35 + 1.1 * s);
+		cor += .7 * exp(-x * 9.) + .05 / (1. + x * x * 9.);
+		cor *= (.30 + .14 * uPlay + .50 * uHit + .34 * uLoud + 1.7 * uDrop) * mix(.12, 1., whole * whole) * mix(1., far, smoothstep(0., .6, x));
+		// contour lines ride the spectrum round the sun, each a moment older than the one inside it
+		float waves = 0.;
+		if (detail > .5 && x < 2.) for (int i = 0; i < 4; i++) {
+			float k = float(i), at = .07 + .15 * k + (.45 + .1 * k) * drift(.03 + .8 * a, .008 + .03 * k);
+			waves += exp(-abs(x - at) * uPy * R * .5) * (.85 - .18 * k);
+		}
+		vec3 tint = mix(uLine, uGlow, smoothstep(.0, .22, x));
+		tint = mix(tint, uHot, smoothstep(.35, 1.9, x) * .75);
+		col = tint * cor * 1.15;
+		col += mix(uLine, uGlow, .35) * waves * (.7 * uLoud + .5 * uHit) * whole;
+		// the thin red edge of the sun and a few loops of fire standing on it
+		float loops = x < .25 ? smoothstep(.62, .8, noise(vec3(dir * 5.5, uFlow * .08))) * (.01 + .22 * uMid) : 0.;
+		col += uLine * smoothstep(px * 2.5, 0., abs(d - R) - R * .006) * (.8 + 1.3 * uHit);
+		col += uHot * 1.6 * smoothstep(loops + .012, loops * .3, x) * step(.004, loops) * whole;
+		// the drop sends one ring of light across the sky
+		float shock = uWave * 2.6;
+		col += mix(uLine, uGlow, .4) * exp(-abs(x - shock) * (14. / (1. + shock))) * exp(-uWave * 1.5) * 1.3 * step(uWave, 4.);
+		col = bg * behind(q, R) + col * step(R - px, d);
+		// the sun itself, whenever the moon is not over it. Its lines are the sound too, and it whitens as the riser climbs
+		float disc = smoothstep(R + px, R - px, d);
+		if (uOpen > .0005) {
+			float r = d / R, sound = drift(.03 + .85 * r, .02), lf = r * 8. + sound * 5. - uTide * .55;
+			float lines = lineAt(lf, 8. / (uPy * R) * 1.6, 1.3) * detail;
+			vec3 face = mix(uHot, uGlow, clamp(.35 + 1.1 * sqrt(max(1. - r * r, 0.)) * (.45 + sound), 0., 1.));
+			face = face * (.55 + .9 * sound + .7 * uHit) + uLine * lines * (.35 + 1.1 * sound);
+			face = mix(face, vec3(1., .96, .88) * (1.3 + 1.2 * uHit), uRise * uRise);
+			col = mix(col, face, disc);
+			// daylight round it, going as the moon returns
+			col += mix(uGlow, uHot, .4) * exp(-x * 1.7) * (1. - disc) * uOpen * (.10 + .30 * uLoud + .35 * uHit);
+		}
 	}
-	vec3 tint = mix(uLine, uGlow, smoothstep(.0, .22, x));
-	tint = mix(tint, uHot, smoothstep(.35, 1.9, x) * .75);
-	vec3 col = tint * cor * 1.15;
-	col += mix(uLine, uGlow, .35) * waves * (.35 + .5 * uLoud) * (1. - .5 * uBreak) * step(R, d);
-	// the thin red edge of the sun and a few loops of fire standing on it
-	float px = 1.5 / uPy;
-	float loops = smoothstep(.62, .8, noise(vec3(dir * 5.5, uFlow * .06))) * (.02 + .15 * uMid);
-	float rim = smoothstep(px * 2.5, 0., abs(d - R) - R * .006);
-	col += uLine * rim * (1.1 + uHit) * (1. - .5 * uBreak);
-	col += uHot * 1.6 * smoothstep(loops + .012, loops * .3, x) * step(R, d) * step(.004, loops) * (1. - uBreak);
-	// moon
-	float moon = smoothstep(R + px, R - px, d);
-	col *= 1. - moon;
-	if (uBreak > .002) {
-		vec2 slide = normalize(vec2(-.86, -.5)) * R * .52 * smoothstep(0., 1., uBreak);
-		float face = smoothstep(R * .985 + px, R * .985 - px, d);
-		float cover = smoothstep(R * 1.01 - px, R * 1.01 + px, length(q - slide));
-		col += mix(uGlow, vec3(1., .97, .9), .75) * face * cover * 3.2;
-	}
-	// the diamond, upper right, as on the posters
-	vec2 dq = (q - R * normalize(vec2(.64, .77))) / R;
+	// the moon
+	float moon = smoothstep(Rm + px, Rm - px, md);
+	hold = 1. - moon;
+	float lit = pow(max(dot(m / max(md, 1e-4), -AWAY), 0.), 3.) * smoothstep(Rm * .93, Rm, md);
+	col = mix(col, uDeep * .55 * uOpen + mix(uHot, uGlow, .5) * lit * uOpen * .22, moon);
+	// the last of the sun, broken into beads by the mountains of the moon
+	float last = smoothstep(.22, .03, uOpen) * smoothstep(.0, .02, uOpen);
+	if (last > 0.) col += vec3(1., .95, .86) * smoothstep(.42, .72, noise(vec3(dir * 15., floor(uBeat * 4.) * .37))) * last * exp(-abs(d - R) / R * 34.) * pow(max(dot(dir, -AWAY), 0.), 5.) * (1.2 + 3. * uHit);
+	// and the diamond
+	vec2 dq = (q + R * AWAY) / R;
 	float dl = length(dq);
-	float flare = (.30 + .75 * uHit + 4.5 * uDrop) * (1. - uBreak);
+	float flare = (.10 + .12 * uPlay + .8 * uHit) * whole * whole + (1.2 + 2.2 * uHit) * last * uRise + 5. * uDrop;
 	float star = .018 / (dl * dl * 6. + .012) + .55 * exp(-abs(dq.y) * 60.) * exp(-abs(dq.x) * 2.6) + .3 * exp(-abs(dq.x) * 70.) * exp(-abs(dq.y) * 4.5);
-	col += mix(uLine, vec3(1.), .5) * star * flare * .8;
-	return col;
+	return col + mix(uLine, vec3(1.), .5) * star * flare * .8;
 }
 `;

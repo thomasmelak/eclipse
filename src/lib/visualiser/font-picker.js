@@ -1,5 +1,5 @@
 // @ts-nocheck
-// The font dropdown. Every typeface is shown in its own lettering, spelling the DJ name when there is one.
+// The font dropdown. Every typeface is shown in its own lettering, spelling the primary text when there is one.
 // Besides the festival's own set it offers the fonts installed on this computer, and font files.
 import { FONTS, fontOf, ownFont, addFace, readFont } from './fonts.js';
 

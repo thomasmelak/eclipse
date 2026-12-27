@@ -1,7 +1,8 @@
 // @ts-nocheck
-// Sponsor logos: cleans up whatever file arrives, draws it for the picture, and decides where each one sits.
+// Sponsor logos: cleans up whatever file arrives, turns it into the colour asked for, and decides where each one sits.
 export const MAX_LOGOS = 12;
-const BOX_W = 1000, BOX_H = 500;
+const BOX_W = 1600, BOX_H = 800;
+export const INKS = [['original', 'Original'], ['white', 'White'], ['black', 'Black'], ['scene', 'Scene colour']];
 
 function load(src) {
 	return new Promise((done, fail) => {
@@ -19,7 +20,8 @@ export async function readLogo(file) {
 	try {
 		const img = await load(url);
 		const iw = img.naturalWidth || 600, ih = img.naturalHeight || 300; // an SVG may not say how big it is
-		const k = Math.min(1400 / iw, 1400 / ih, /svg/.test(file.type) ? 99 : 1);
+		const vector = /svg/.test(file.type) || /\.svg$/i.test(file.name);
+		const k = Math.min(2000 / iw, 2000 / ih, vector ? 999 : 1);
 		const c = document.createElement('canvas');
 		c.width = Math.max(1, Math.round(iw * k));
 		c.height = Math.max(1, Math.round(ih * k));
@@ -29,7 +31,8 @@ export async function readLogo(file) {
 		// four solid corners of one colour mean the logo came on a background
 		const at = [0, c.width - 1, (c.height - 1) * c.width, c.height * c.width - 1].map((i) => i * 4);
 		const [r0, g0, b0] = d.slice(at[0], at[0] + 3);
-		if (at.every((i) => d[i + 3] > 250 && Math.hypot(d[i] - r0, d[i + 1] - g0, d[i + 2] - b0) < 24))
+		const backed = at.every((i) => d[i + 3] > 250 && Math.hypot(d[i] - r0, d[i + 1] - g0, d[i + 2] - b0) < 24);
+		if (backed)
 			for (let i = 0; i < d.length; i += 4) {
 				const a = Math.min(1, Math.max(0, (Math.hypot(d[i] - r0, d[i + 1] - g0, d[i + 2] - b0) - 14) / 70));
 				d[i + 3] = a * 255;
@@ -39,16 +42,38 @@ export async function readLogo(file) {
 		let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
 		for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 20) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
 		if (x1 < 0) throw new Error('empty');
-		g.putImageData(px, 0, 0);
 		const w = x1 - x0 + 1, h = y1 - y0 + 1, s = Math.min(1, BOX_W / w, BOX_H / h);
+		const id = Math.random().toString(36).slice(2), name = file.name.replace(/\.\w+$/, '');
+		// a vector stays a vector, so it is sharp at any size
+		const sharp = vector && !backed && trimSvg(await file.text(), iw / ih, [(x0 - 1) / c.width, (y0 - 1) / c.height, (w + 2) / c.width, (h + 2) / c.height]);
+		if (sharp) return { id, name, ratio: (w + 2) / (h + 2), src: sharp };
+		g.putImageData(px, 0, 0);
 		const out = document.createElement('canvas');
 		out.width = Math.max(1, Math.round(w * s));
 		out.height = Math.max(1, Math.round(h * s));
 		const o = out.getContext('2d');
 		o.imageSmoothingQuality = 'high';
 		o.drawImage(c, x0, y0, w, h, 0, 0, out.width, out.height);
-		return { id: Math.random().toString(36).slice(2), name: file.name.replace(/\.\w+$/, ''), ratio: out.width / out.height, src: out.toDataURL('image/png') };
+		return { id, name, ratio: out.width / out.height, src: out.toDataURL('image/png') };
 	} finally { URL.revokeObjectURL(url); }
+}
+
+/** The same SVG, cut to the part with something in it (given as fractions of the whole). Null if its shape can't be worked out. */
+function trimSvg(text, aspect, [x, y, w, h]) {
+	const doc = new DOMParser().parseFromString(text, 'image/svg+xml'), svg = doc.documentElement;
+	if (svg.localName !== 'svg' || doc.querySelector('parsererror')) return null;
+	const own = (svg.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
+	const box = own.length === 4 && own.every(Number.isFinite) ? own : [0, 0, parseFloat(svg.getAttribute('width')), parseFloat(svg.getAttribute('height'))];
+	if (!(box[2] > 0 && box[3] > 0) || Math.abs(box[2] / box[3] / aspect - 1) > 0.02) return null;
+	svg.setAttribute('viewBox', [box[0] + x * box[2], box[1] + y * box[3], w * box[2], h * box[3]].join(' '));
+	const wide = 1600, tall = (wide * h * box[3]) / (w * box[2]);
+	svg.setAttribute('width', wide);
+	svg.setAttribute('height', tall);
+	svg.removeAttribute('style');
+	const bytes = new TextEncoder().encode(new XMLSerializer().serializeToString(svg));
+	let raw = '';
+	for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192));
+	return `data:image/svg+xml;base64,${btoa(raw)}`;
 }
 
 /**
@@ -56,9 +81,11 @@ export async function readLogo(file) {
  * inside it is cut out, so lettering on a badge survives and a dark name beside a bright icon stays as strong.
  */
 function stencil(img) {
-	const c = document.createElement('canvas'), w = (c.width = img.naturalWidth), h = (c.height = img.naturalHeight);
+	const k = Math.min(1, 1600 / img.naturalWidth, 1600 / img.naturalHeight);
+	const c = document.createElement('canvas'), w = (c.width = Math.max(1, Math.round(img.naturalWidth * k))), h = (c.height = Math.max(1, Math.round(img.naturalHeight * k)));
 	const g = c.getContext('2d', { willReadFrequently: true });
-	g.drawImage(img, 0, 0);
+	g.imageSmoothingQuality = 'high';
+	g.drawImage(img, 0, 0, w, h);
 	const px = g.getImageData(0, 0, w, h), d = px.data, seen = new Uint8Array(w * h), queue = new Int32Array(w * h);
 	const light = (i) => lum(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]);
 	for (let start = 0; start < w * h; start++) {
@@ -94,24 +121,24 @@ function tone(img) {
 	return n ? s / n : 1;
 }
 
-const CARD = 3.2; // width to height of the card behind a logo in its own colours
-/** One logo ready for the picture: a stencil to be tinted, or its own colours on a card. */
-export async function drawLogo(logo, original) {
+const CARD = 3.2; // width to height of the card behind a logo in its own colours, or in black
+const LIGHT = '#ece6d9', DARK = '#0b0b0a';
+/**
+ * How to show one logo: { src, mask, ground }. In its own colours that is the file itself, on a card it can be read on:
+ * light under dark logos, dark under light ones. In one colour it is a stencil to be filled; black needs a light card too.
+ */
+export async function dressLogo(logo, ink) {
 	const img = await load(logo.src);
-	if (!original) return stencil(img);
-	const c = document.createElement('canvas'), g = c.getContext('2d');
-	c.width = 1200;
-	c.height = 1200 / CARD;
-	// its own colours need a ground they were made for: cream under dark logos, black under light ones
-	g.fillStyle = tone(img) < 0.62 ? '#ece6d9' : '#0b0b0a';
-	g.beginPath();
-	g.roundRect(0, 0, c.width, c.height, c.height * 0.14);
-	g.fill();
-	const [w, h] = fit(logo.ratio, c.width * 0.84, c.height * 0.74);
-	g.imageSmoothingQuality = 'high';
-	g.drawImage(img, (c.width - w) / 2, (c.height - h) / 2, w, h);
-	return c;
+	if (ink === 'original') return { src: logo.src, mask: false, ground: tone(img) < 0.62 ? LIGHT : DARK };
+	const blob = await new Promise((done) => stencil(img).toBlob(done));
+	return { src: URL.createObjectURL(blob), mask: true, ground: ink === 'black' ? LIGHT : null };
 }
+/** The logo inside its card, as fractions of the card. */
+export function onCard(ratio) {
+	const [w, h] = fit(ratio, CARD * 0.86, 0.8);
+	return [w / CARD, h];
+}
+const carded = (ink) => ink === 'original' || ink === 'black';
 /** Equal area rather than equal height, so a wide wordmark and a round badge look the same size. */
 function fit(ratio, w, h) {
 	const tall = Math.min(w / ratio, h, Math.sqrt((w * h * 0.42) / ratio));
@@ -122,7 +149,7 @@ function fit(ratio, w, h) {
  * Where every logo sits on a screen of this shape: { id, name, x, y, w, h, k }, centre and size as fractions of the
  * screen, y from the top. A logo that was moved by hand keeps its place; k is how much it was resized.
  */
-export function layoutLogos({ logos, logoMode, logoOriginal, logoSize, logoPlace }, aspect) {
+export function layoutLogos({ logos, logoMode, logoInk, logoSize, logoPlace }, aspect) {
 	const n = logos.length, wall = logoMode === 'wall', placed = logoPlace[wall ? 'wall' : 'strip'] ?? {};
 	const rows = wall ? (n <= 3 ? 1 : n <= 8 ? 2 : 3) : n <= 7 ? 1 : 2, per = Math.ceil(n / rows);
 	// lengths here are in screen heights, so the screen is `aspect` wide and 1 tall
@@ -131,7 +158,7 @@ export function layoutLogos({ logos, logoMode, logoOriginal, logoSize, logoPlace
 	const boxW = cellW * (wall ? Math.min(0.94, 0.68 * logoSize) : 0.74), boxH = rowH * (wall ? Math.min(0.9, 0.42 * logoSize) : 0.92);
 	return logos.map(({ id, name, ratio }, i) => {
 		const row = Math.floor(i / per), inRow = Math.min(per, n - row * per), own = placed[id], k = own?.k ?? 1;
-		const wide = Math.min(boxW, boxH * CARD), [w0, h0] = logoOriginal ? [wide, wide / CARD] : fit(ratio, boxW, boxH);
+		const wide = Math.min(boxW, boxH * CARD), [w0, h0] = carded(logoInk) ? [wide, wide / CARD] : fit(ratio, boxW, boxH);
 		const w = (w0 * k) / aspect, h = h0 * k;
 		const inside = (v, size) => (size >= 1 ? 0.5 : Math.min(1 - size / 2, Math.max(size / 2, v)));
 		return { id, name, k, w, h, x: inside(own?.x ?? 0.5 + (((i % per) - (inRow - 1) / 2) * cellW) / aspect, w), y: inside(own?.y ?? top + (row + 0.5) * rowH, h) };

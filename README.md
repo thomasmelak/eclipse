@@ -37,12 +37,16 @@ ORIGIN=https://your-domain BOOKING_SECRET=some-long-random-string node build
 
 `/visualiser` listens to a microphone or audio interface and draws four scenes in time with the music. It opens a second window for the projector; the controls stay on the first screen.
 
-- `src/lib/visualiser/listener.js`: loudness per band, every new sound (`hit`), kicks and hats, tempo, breakdowns and drops. Each band is measured between its own recent quietest and loudest moments, so a laptop microphone and a limited booth feed both fill the range. Browser voice processing is switched off.
-- `src/lib/visualiser/scenes.js`: the scenes (plain WebGL2, no dependencies). The name belongs to each one: it stands in the lake, is cut from the valley's contour lines, is woven into the cloth, or is made of sparks. A breakdown takes it apart and the drop brings it back.
-- `src/lib/visualiser/fonts.js` and `font-picker.js`: typefaces for the name, including fonts installed on the computer (Chrome and Edge) and font files.
-- `src/lib/visualiser/logos.js` and `handles.js`: sponsor logos. Files are cleaned up and kept in the browser, laid out as a strip or full screen, and can be dragged and resized on the preview.
+- `src/lib/visualiser/listener.js`: loudness per band, every new sound (`hit`), kicks and hats, and tempo. Each band is measured between its own recent quietest and loudest moments, so a laptop microphone and a limited booth feed both fill the range. Browser voice processing is switched off.
+- `src/lib/visualiser/structure.js`: whether music is playing at all, and where in the track it is: groove, breakdown, riser or drop.
+- `src/lib/visualiser/story.js`: turns that into the numbers the scenes move by. All movement runs on the music's own clock, never on real time, so a scene stands still when the music stops. In a breakdown the moon leaves the sun, a riser slides it back, and it reaches totality on the drop.
+- `src/lib/visualiser/scenes.js`: the scenes (plain WebGL2, no dependencies). The primary text belongs to each one: it stands in the lake, is cut from the valley's contour lines, is woven into the cloth, or is made of sparks. A breakdown takes it apart and the drop brings it back.
+- `src/lib/visualiser/fonts.js` and `font-picker.js`: typefaces for the text, including fonts installed on the computer (Chrome and Edge) and font files.
+- `src/lib/visualiser/logos.js`, `texts.js`, `logo-layer.js` and `handles.js`: sponsor logos and extra lines of text. Vector files stay vectors and are drawn over the picture at the screen's own resolution, in their original colours, white, black or the scene's colour. They can be dragged, resized, aligned and evenly spaced on the preview, and reach the projector when Update is clicked.
+- `src/lib/visualiser/stage.js`: draws at the screen's pace. A slow machine draws the scenes with fewer pixels and scales them up smoothly.
 - `src/lib/visualiser/desk.js` and `screen.js`: the controls and the projector window. The projector window reads the controls window directly, so there is no server and nothing leaves the laptop.
-- Keys, in either window: `1` to `4` scenes, `Space` drop, `B` blackout, `T` tap tempo, `F` full screen.
+- "Play demo track" runs through a groove, a breakdown, a riser and a drop, for trying it without a DJ.
+- Keys, in either window: `1` to `4` scenes, `Space` drop (hold it to stay there), `B` blackout, `T` tap tempo, `F` full screen.
 - `prototype/` builds the same source into `/visualiser/` on GitHub Pages. `prototype/tools/van-points.mjs` regenerates the van made of sparks.
 
 ## Shuttle and bus tracker

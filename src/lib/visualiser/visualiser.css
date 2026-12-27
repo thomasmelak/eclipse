@@ -35,8 +35,8 @@
 .vd-pad b { font: 400 17px var(--display); }
 .vd-pad small { color: var(--mute); font: 500 13px 'Inter Tight', system-ui, sans-serif; }
 .vd-pad:hover { background: #26241f; }
-.vd-pad:active, .vd-pad[aria-pressed='true'] { background: var(--gold); color: var(--ink); }
-.vd-pad:active small, .vd-pad[aria-pressed='true'] small { color: inherit; }
+.vd-pad:active, .vd-pad.down, .vd-pad[aria-pressed='true'] { background: var(--gold); color: var(--ink); }
+.vd-pad:active small, .vd-pad.down small, .vd-pad[aria-pressed='true'] small { color: inherit; }
 .vd-change { flex: 2 1 330px; margin: 0; padding: 0; border: 0; display: grid; gap: 4px; align-content: center; }
 .vd-change legend { padding: 0; color: var(--mute); font-size: 14px; margin-bottom: 4px; }
 .vd-seg { display: grid; grid-template-columns: repeat(4, 1fr); padding: 3px; border-radius: 999px; background: #1b1a17; }
@@ -45,6 +45,20 @@
 .vd-seg span { display: block; padding: 8px 6px; text-align: center; border-radius: 999px; white-space: nowrap; }
 .vd-seg input:checked + span { background: var(--bone); color: var(--ink); }
 .vd-seg input:focus-visible + span { outline: 2px solid var(--gold); outline-offset: 2px; }
+.vd-texts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.vd-texts:empty { display: none; }
+.vd-texts li { display: flex; gap: 6px; align-items: center; }
+.vd-texts input { flex: 1; min-width: 0; }
+.vd .vd-texts select { width: 112px; flex: none; }
+.vd-texts li button { width: 42px; height: 42px; flex: none; padding: 0; border-radius: 50%; border: 1px solid var(--edge); background: none; color: var(--mute); cursor: pointer; }
+.vd-texts li button:hover { color: var(--bone); background: rgba(236, 230, 217, .1); }
+.vd-lines { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+.vd-lines button { display: grid; place-items: center; height: 40px; padding: 0; border: 0; border-radius: 8px; background: #1b1a17; color: var(--bone); cursor: pointer; }
+.vd-lines button:hover { background: #2c2a25; }
+.vd-lines svg { width: 20px; height: 20px; fill: currentColor; }
+.vd-lines svg rect:first-child { opacity: .55; }
+.vd-send p { margin: 0; flex: 1; color: var(--gold); font-size: 14px; }
+.vd-seg.inks { grid-template-columns: 1fr .8fr .8fr 1.5fr; }
 .vd-seg.two { grid-template-columns: repeat(2, 1fr); }
 .vd-tip { color: var(--mute); font-size: 14px; }
 .vd-tip p { flex: 1; }
@@ -67,9 +81,9 @@
 .vd-note { color: var(--gold); font-size: 14px; }
 .vd-note:empty { display: none; }
 .vd-field { display: grid; grid-template-columns: 92px 1fr; align-items: center; color: var(--mute); }
-.vd select, .vd-name input { width: 100%; min-height: 42px; font: 500 16px 'Inter Tight', 'Noto Sans Ethiopic', system-ui, sans-serif; color: var(--bone); background: #1b1a17; border: 1px solid var(--edge); border-radius: 10px; padding: 8px 12px; }
+.vd select, .vd-name input, .vd-texts input { width: 100%; min-height: 42px; font: 500 16px 'Inter Tight', 'Noto Sans Ethiopic', system-ui, sans-serif; color: var(--bone); background: #1b1a17; border: 1px solid var(--edge); border-radius: 10px; padding: 8px 12px; }
 .vd-name input { flex: 1; }
-.vd-name input::placeholder { color: var(--mute); }
+.vd-name input::placeholder, .vd-texts input::placeholder { color: var(--mute); }
 .vd-meter { width: 100%; height: 52px; }
 .vd-moon { width: 52px; height: 52px; flex: none; }
 .vd-tempo p { flex: 1; }
@@ -105,6 +119,20 @@
 .vs { position: fixed; inset: 0; z-index: 10; background: #000; cursor: none; }
 .vs.awake { cursor: default; }
 .vs canvas { width: 100%; height: 100%; display: block; }
+/* sponsor logos, over the picture */
+.vl { position: absolute; inset: 0; overflow: hidden; pointer-events: none; border-radius: inherit; }
+.vl-logo { position: absolute; display: grid; place-items: center; border-radius: 4.4% / 14%; opacity: 0; transition: opacity .35s, left .18s ease-out, top .18s ease-out, width .18s ease-out, height .18s ease-out; }
+.vl-logo.on { opacity: 1; }
+.vl-logo i { position: relative; display: block; width: 100%; height: 100%; background: center / contain no-repeat; -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; }
+.vl-logo i[data-ink="white"] { background: #fff; }
+.vl-logo i[data-ink="black"] { background: #000; }
+.vl-logo i[data-ink="scene"] { background: var(--scene, #fff); transition: background-color .8s; }
+.vl-text { container-type: size; }
+.vl-text b { white-space: nowrap; line-height: 1; color: var(--scene, #fff); text-shadow: 0 0 .25em rgba(0, 0, 0, .5), 0 0 .8em rgba(0, 0, 0, .4); transition: color .8s; }
+.vl-text b[data-ink="white"] { color: #fff; }
+/* a soft shade behind a logo with no card, so it reads over the brightest part of the picture */
+.vl-logo.bare::before { content: ''; position: absolute; inset: -22% -8%; background: rgba(0, 0, 0, .34); filter: blur(calc(6px + .8vw)); border-radius: 30%; }
+.vs .vl-logo { transition-duration: .35s, .8s, .8s, .8s, .8s; transition-timing-function: ease-in-out; }
 .vs-hint { position: absolute; left: 50%; bottom: 32px; translate: -50% 0; margin: 0; padding: 12px 20px; width: max-content; max-width: calc(100vw - 32px); border-radius: 999px; background: rgba(11, 11, 10, .85); color: #ece6d9; font: 500 16px/1.4 'Inter Tight', system-ui, sans-serif; opacity: 0; transition: opacity .3s; pointer-events: none; }
 .vs-hint:empty { display: none; }
 .vs-hint a { color: #e3bf7a; pointer-events: auto; }
@@ -114,7 +142,7 @@
 .vh { position: absolute; inset: 0; pointer-events: none; }
 .vh-item { position: absolute; pointer-events: auto; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; border-radius: 4px; outline: 1px dashed transparent; outline-offset: 3px; }
 :hover > .vh > .vh-item { outline-color: rgba(236, 230, 217, .55); }
-.vh .vh-item:is(:hover, :focus, .held) { outline: 2px solid #e3bf7a; z-index: 1; }
+.vh .vh-item:is(:hover, :focus, .held, .picked) { outline: 2px solid #e3bf7a; z-index: 1; }
 .vh-item.held { cursor: grabbing; }
 .vh-grip { position: absolute; right: -11px; bottom: -11px; width: 14px; height: 14px; border-radius: 50%; background: #e3bf7a; border: 2px solid #0b0b0a; cursor: nwse-resize; opacity: 0; }
 .vh-grip::before { content: ''; position: absolute; inset: -9px; }
