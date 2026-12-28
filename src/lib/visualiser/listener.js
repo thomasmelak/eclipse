@@ -29,7 +29,7 @@ export function createListener() {
 	};
 	const structure = createStructure(BINS), story = createStory(f, { bins: BINS, rows: ROWS });
 	const auto = { low: 0, mid: 0, high: 0, level: 0 }, base = { low: 0, mid: 0, high: 0, level: 0 };
-	let fluxTop = 0;
+	let fluxTop = 0, bang = false;
 	let last = 0, envClock = 0, envHead = 0, envMax = 0, tempoClock = 0;
 	const env = new Float32Array(ENV_LEN);
 	let novMean = 0, novDev = 0.01, lowPrev = 0, lastKick = -9, lastHat = -9, highPrev = 0, hatMean = 0;
@@ -109,9 +109,15 @@ export function createListener() {
 	// Each band is measured between its own recent quietest and loudest moments. A quiet laptop mic and a loud booth
 	// feed both fill the range, and a heavily limited record, which hardly changes in volume, still moves.
 	const between = (v, floor, top) => 0.2 * (v / top) + 0.8 * Math.max(0, (v - floor) / Math.max(top - floor, 0.3 * top));
+	/** The loudest moment lately. It gives way slowly and grows gently, so a knock on the table does not make the music look small. */
+	function loudest(top, v, seconds, least, dt) {
+		const fading = top * Math.exp(-dt / (structure.hushed ? 2 : seconds));
+		if (bang) return Math.max(fading, least);
+		return Math.max(fading, top ? Math.min(v, top * Math.exp(5 * dt)) : v, least);
+	}
 	const sink = (floor, v, dt) => (v < floor || !floor ? v : floor + (v - floor) * (1 - Math.exp(-dt / 5)));
 	function normal(key, v, dt) {
-		auto[key] = Math.max(auto[key] * Math.exp(-dt / 9), v, 0.0008);
+		auto[key] = loudest(auto[key], v, 9, 0.0008, dt);
 		base[key] = sink(base[key], v, dt);
 		return clamp(between(v, base[key], auto[key]) * api.sensitivity);
 	}
@@ -157,8 +163,9 @@ export function createListener() {
 		f.dt = dt;
 		f.time += dt;
 		f.live = mode !== 'off';
-		let low = 0, mid = 0, high = 0, level = 0, lowRaw = 0, highRaw = 0, struck = 0, rms = 0, tilt = 0;
+		let low = 0, mid = 0, high = 0, level = 0, lowRaw = 0, highRaw = 0, struck = 0, rms = 0;
 		power.fill(0);
+		bang = false;
 		if (analyser) {
 			analyser.getFloatFrequencyData(freq);
 			analyser.getFloatTimeDomainData(wave);
@@ -166,9 +173,9 @@ export function createListener() {
 			for (let i = 0; i < wave.length; i++) sum += wave[i] * wave[i];
 			rms = Math.sqrt(sum / wave.length);
 			f.quiet = !(rms * api.sensitivity > FAINT);
+			bang = structure.startled(dt, rms);
 			if (Number.isFinite(freq[4])) {
 				lowRaw = energy(35, 130);
-				tilt = lowRaw / (energy(160, 500) + 1e-6);
 				highRaw = energy(5500, 13000);
 				low = normal('low', lowRaw, dt);
 				mid = normal('mid', energy(250, 2500), dt);
@@ -178,7 +185,7 @@ export function createListener() {
 				for (let i = 0; i < BINS; i++) {
 					const a = 40 * 350 ** (i / BINS), b = 40 * 350 ** ((i + 1) / BINS);
 					const v = (power[i] = energy(a, b));
-					peaks[i] = Math.max(peaks[i] * Math.exp(-dt / 10), v, 0.0004);
+					peaks[i] = loudest(peaks[i], v, 10, 0.0004, dt);
 					// neighbours share a ceiling, so one loud note does not flatten everything around it
 					const top = Math.max(peaks[i], 0.5 * peaks[Math.max(0, i - 6)], 0.5 * peaks[Math.min(BINS - 1, i + 6)]);
 					floors[i] = sink(floors[i], v, dt);
@@ -187,22 +194,23 @@ export function createListener() {
 					before[i] = follow(before[i], raw[i], 45, 45, dt);
 				}
 				// anything struck, plucked or sung makes the spectrum jump. Measured against the biggest jumps lately
-				fluxTop = Math.max(fluxTop * Math.exp(-dt / 5), flux, 3);
+				fluxTop = loudest(fluxTop, flux, 5, 3, dt);
 				struck = clamp((flux / fluxTop) * 1.15) ** 0.8;
 			} else raw.fill(0);
 		} else {
 			f.quiet = true;
 			raw.fill(0);
 		}
-		// kicks: a sudden rise in the bass, well above how much the bass has been moving lately
+		// hits: a sudden rise in the bass, well above how much the bass has been moving lately. Which ones are kicks is up to structure.js
 		const lowDb = Math.log(lowRaw + 1e-4);
-		const nov = f.quiet ? 0 : Math.max(0, lowDb - lowPrev);
+		const nov = f.quiet ? 0 : clamp(lowDb - lowPrev);
 		lowPrev = follow(lowPrev, lowDb, 60, 60, dt);
 		const since = f.time - lastKick;
-		const kicked = nov > novMean + 1.5 * novDev + 0.18 && low > 0.4 && since > 0.24 && structure.isKick(lowRaw, tilt, Math.max(struck, f.hit));
+		const onset = !bang && nov > novMean + 1.5 * novDev + 0.18 && low > 0.4;
 		novMean = follow(novMean, nov, 1.5, 1.5, dt);
 		novDev = follow(novDev, Math.abs(nov - novMean), 1.5, 1.5, dt);
-		const heard = structure.step(dt, { time: f.time, beat: f.beat, bpm: f.bpm, rms, lowRaw, tilt, energies: power, struck, kicked, sensitivity: api.sensitivity, locked: f.locked });
+		const heard = structure.step(dt, { time: f.time, beat: f.beat, bpm: f.bpm, rms, lowRaw, energies: power, onset, sensitivity: api.sensitivity, locked: f.locked, bang });
+		const kicked = heard.kick && since > 0.24;
 		const on = (f.play = heard.play); // everything below is silent when the music is, whatever the room is doing
 		f.brk = heard.brk;
 		f.rise = heard.rise;
