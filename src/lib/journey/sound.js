@@ -4,8 +4,7 @@
 const BPM = 124;
 const STEP = 60 / BPM / 4; // sixteenth note
 
-/** story: instead of an endless groove, eight bars of it, a breakdown, a riser and a drop, over and over. */
-export function createTechno({ story = false } = {}) {
+export function createTechno() {
 	const ctx = new (window.AudioContext || window.webkitAudioContext)();
 	const master = ctx.createGain();
 	master.gain.value = 0;
@@ -106,48 +105,12 @@ export function createTechno({ story = false } = {}) {
 		o.stop(t + dec + 0.05);
 	}
 
-	/** Fifteen beats of noise climbing from a rumble to a hiss. */
-	function riser(t) {
-		const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), end = t + STEP * 60;
-		s.buffer = noise;
-		s.loop = true;
-		f.type = 'bandpass';
-		f.Q.value = 1.4;
-		f.frequency.setValueAtTime(350, t);
-		f.frequency.exponentialRampToValueAtTime(9000, end);
-		g.gain.setValueAtTime(0.01, t);
-		g.gain.exponentialRampToValueAtTime(0.5, end);
-		g.gain.setTargetAtTime(0, end, 0.02);
-		s.connect(f).connect(g).connect(master);
-		s.start(t);
-		s.stop(end + 0.2);
-	}
-	/** The bars with no kick. */
-	function broken(s, b) {
-		const rising = b >= 12, beat = (b - 12) * 4 + (s >> 2);
-		if (s === 0 && b === 8) parts.pad.gain.setTargetAtTime(0.9, next, 0.4);
-		if (s === 0 && b === 12) riser(next);
-		if (rising && beat === 15) { if (s === 12) parts.pad.gain.setTargetAtTime(0, next, 0.03); return; } // the breath before the drop
-		if (PERC[s]) tone(next, parts.perc, 'triangle', PERC[s], 0.3, 0.09);
-		if (s === 0 || s === 10) for (const f of [220, 261.6, 329.6]) tone(next, stabFilter, 'square', f, 0.12, 0.3);
-		if (rising && s % (beat < 8 ? 4 : beat < 12 ? 2 : 1) === 0) noiseHit(next, master, 'bandpass', 1500, 0.12 + 0.02 * beat, 0.1);
-	}
-
 	const BASS = [55, 55, 65.4, 55, 49, 55, 73.4, 55];
 	const PERC = { 0: 330, 3: 440, 6: 330, 10: 494, 12: 392 };
 	let step = 0, bar = 0, next = 0, level = 0, timer = null, origin = 0;
 	function schedule() {
 		while (next < ctx.currentTime + 0.12) {
-			const s = step % 16, b = bar % 16;
-			if (story && b >= 8) {
-				broken(s, b);
-				advance();
-				continue;
-			}
-			if (story && step && s === 0 && b === 0) {
-				noiseHit(next, master, 'highpass', 5000, 0.3, 1.4);
-				parts.pad.gain.setTargetAtTime(0.7 - 0.3 * level, next, 0.2);
-			}
+			const s = step % 16;
 			if (s % 4 === 0) kick(next);
 			if (s % 4 === 2) noiseHit(next, parts.hat, 'highpass', 7500, 0.35, 0.16);
 			else noiseHit(next, parts.hat, 'highpass', 9000, 0.12, 0.035);
@@ -155,13 +118,10 @@ export function createTechno({ story = false } = {}) {
 			if (PERC[s]) tone(next, parts.perc, 'triangle', PERC[s] * (bar % 4 === 3 && s > 8 ? 1.5 : 1), 0.5, 0.09);
 			if (s === 4 || s === 12) noiseHit(next, parts.clap, 'bandpass', 1400, 0.7, 0.14);
 			if (s === 3 || s === 10 || (bar % 2 && s === 14)) for (const f of [220, 261.6, 329.6]) tone(next, stabFilter, 'square', f, 0.12, 0.12);
-			advance();
+			next += STEP;
+			step++;
+			if (step % 16 === 0) bar++;
 		}
-	}
-	function advance() {
-		next += STEP;
-		step++;
-		if (step % 16 === 0) bar++;
 	}
 	const ramp = (g, v) => g.gain.setTargetAtTime(v, ctx.currentTime, 0.4);
 	const on = (a, b) => Math.min(1, Math.max(0, (level - a) / (b - a)));
@@ -216,9 +176,6 @@ export function createTechno({ story = false } = {}) {
 		},
 		get level() {
 			return level;
-		},
-		// the finished mix, for anything else that wants to listen in (the visualiser)
-		context: ctx,
-		output: comp
+		}
 	};
 }

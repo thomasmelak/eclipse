@@ -10,8 +10,6 @@
 
 	let { children }: LayoutProps = $props();
 	const home = $derived(page.url.pathname === '/');
-	// the visualiser fills its own windows, with no road behind it
-	const bare = $derived(page.url.pathname.startsWith('/visualiser'));
 	$effect(() => {
 		document.body.dataset.view = home ? 'home' : 'page';
 	});
@@ -20,12 +18,9 @@
 <svelte:head>
 	<link rel="icon" href={favicon} />
 	<title>Eclipse, Lake Langano</title>
-	{#if !bare}<meta name="description" content="Eclipse is a techno and Afro tech festival on the shore of Lake Langano, Ethiopia, from 30 December 2026 to 2 January 2027. Get tickets, book a stay and take the bus down from Addis." />{/if}
+	<meta name="description" content="Eclipse is a techno and Afro tech festival on the shore of Lake Langano, Ethiopia, from 30 December 2026 to 2 January 2027. Get tickets, book a stay and take the bus down from Addis." />
 </svelte:head>
 
-{#if bare}
-	{@render children()}
-{:else}
 <World />
 <div id="app">
 	<SiteNav />
@@ -36,4 +31,3 @@
 	{/if}
 	<SiteFooter />
 </div>
-{/if}
