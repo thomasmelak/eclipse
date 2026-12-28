@@ -126,7 +126,7 @@ export function createRenderer(canvas, { small = false } = {}) {
 	const SOUNDS = ['brk', 'rise', 'open', 'flow', 'tide', 'level', 'loud', 'hit', 'low', 'mid', 'high', 'kick', 'beat', 'rows', 'rowFrac'];
 	/** With no music nothing moves, so there is nothing new to draw once the last changes have settled in. */
 	function resting(f, set, dt) {
-		if (f.play || f.drop) { rested = 0; return false; }
+		if (f.play || f.drop || made[set.scene]?.busy) { rested = 0; return false; }
 		const same = `${LOOKS.map((k) => set[k])} ${set.logos.length} ${SOUNDS.map((k) => f[k].toFixed(3))} ${f.spec.reduce((a, b) => a + b, Math.min(f.wave, 9)).toFixed(2)} ${asked === ready}`;
 		rested = settled && (same === seen || !seen) ? rested + dt : 0;
 		seen = same;

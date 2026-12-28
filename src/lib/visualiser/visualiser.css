@@ -21,7 +21,7 @@
 .vd-view { --shape: 1.778; position: relative; aspect-ratio: var(--shape); max-width: calc((100svh - 380px) * var(--shape)); min-width: min(100%, 420px); border-radius: 10px; background: #000; }
 .vd-view canvas { width: 100%; height: 100%; display: block; border-radius: inherit; }
 .vd-dark { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center; color: var(--mute); }
-.vd-scenes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; min-height: 90px; }
+.vd-scenes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; min-height: 90px; }
 .vd-scenes button { padding: 0; border: 0; background: none; color: var(--mute); font: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
 .vd-scenes img { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 8px; background: #161513; object-fit: cover; outline: 2px solid transparent; outline-offset: 2px; opacity: .72; }
 .vd-scenes span { display: block; padding: 7px 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -106,7 +106,7 @@
 	.vd-left { position: static; }
 	.vd main { grid-template-columns: minmax(0, 1fr); }
 	.vd-view { max-width: none; }
-	.vd-scenes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.vd-scenes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 560px) {
 	.vd header .vd-btn { flex: 1; padding-inline: 10px; }
