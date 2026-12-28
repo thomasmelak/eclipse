@@ -165,7 +165,7 @@ export function mandelbrot(G) {
 	});
 	const orbit = G.texture(LONGEST, PLACES.length, gl.RG32F, gl.RG, gl.FLOAT, path, { filter: gl.NEAREST });
 	// How much work a frame may take, in steps. A fast fall then costs sharpness for a moment and never speed
-	const budget = G.slow ? 1.5e6 : G.small ? 2.5e6 : 1e7;
+	const budget = G.slow ? 1.5e6 : G.small ? 2.5e6 : 5e6;
 	/** About how many steps a point takes at this depth. Close to a body it is many times more than at the start of a stage. */
 	const steps = (depth) => { const s = stageAt(depth); return 10 + 7 * PLACES[s.place][0] * (depth - s.start) / (s.end - s.start); };
 	let levels = [], wide = 0, reach = 0;
