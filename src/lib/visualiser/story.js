@@ -62,8 +62,8 @@ export function createStory(f, { bins, rows }) {
 		// and all a drop does is throw it forward
 		fall = follow(fall, push * 0.22 * f.motion * (1 - 0.85 * Math.max(out, smooth(f.rise / 0.16))) + 3.2 * f.drop, f.drop > 0.3 ? 7 : 4, go);
 		f.dive += go * fall;
-		// the one that falls into the Mandelbulb goes just as fast. A breakdown draws it back from the surface, a riser brings it in again
-		f.plunge.step(go, { pace: fall, far: out * (1 - smooth(f.rise)) });
+		// the one that falls into the Mandelbulb goes just as fast, but never hovers. A breakdown draws it back a little, a riser brings it in again
+		f.plunge.step(go, { pace: fall + 0.13 * Math.max(out, smooth(f.rise / 0.16)), far: 0.35 * out * (1 - smooth(f.rise)) });
 		// its strings: each is plucked by the sounds that start in its own part of the spectrum, hums along with what stays, and
 		// rings on by itself, the bass longest
 		for (let i = 0, a = 0; i < STRINGS; i++) {

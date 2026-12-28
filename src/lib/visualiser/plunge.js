@@ -9,10 +9,12 @@
 // the same however deep it is, and there is no end to it.
 export const LENS = 1.05; // how far away the picture is held, in picture heights
 export const FOOT = -0.335; // how high in the picture the text stands
-export const LEVELS = 10, ROUNDS = 7; // how many rounds a picture can start from, and how many follow
+export const LEVELS = 10, ROUNDS = 5; // how many rounds a picture can start from, and how many follow
 const LOOKS = [[0, -0.12], [-0.3, -0.2], [0.3, -0.2], [-0.7, -0.35], [0.7, -0.35], [-0.12, -0.4], [0.2, -0.5], [-0.5, 0], [0.5, 0]]; // across and up
 const TRIES = 30; // places looked at before each choice
-const NEAR = 0.05; // up to this far from the target a round is as good as a turn and a stretch
+const READY = 9, AHEAD = 18; // how far ahead the way must be settled, and how far it is looked for, each by a factor e
+const PATIENCE = 12; // how often it turns back from a dead end
+const NEAR = 0.15; // up to this far from the target a round is as good as a turn and a stretch
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -126,6 +128,10 @@ export function createPlunge(random = Math.random) {
 
 	/** Looks for the next target near this one, a piece at a time, each time at a fifth of the size. */
 	let known = Math.log(1.3); // the size down to which the way is settled, as a logarithm
+	let shown = Infinity; // the smallest size drawn so far
+	const settled = (d) => d > shown - READY; // may this size no longer change, because it can be seen?
+	const past = []; // the last few choices, to come back to from a dead end
+	let patience = PATIENCE, deepest = known;
 	function* deeper() {
 		for (;;) {
 			const d = known;
@@ -178,7 +184,9 @@ export function createPlunge(random = Math.random) {
 				let l = shift(end, q), bad = 0.5 * random() + 0.6 * Math.abs(x) + (above > y ? 0 : 0.7);
 				for (let j = 0; j < 5; j++) { if (dot(l.w, l.w) < 9) l = onward(l); bad += Math.max(0, l.flat - taste) ** 1.7 * [0.6, 1, 0.8, 0.6, 0.4][j]; }
 				// and is there room to fly there?
-				for (const back of [0.15, 0.3, 0.6, 1.2, 2.4, 4.8]) bad += 80 * Math.max(0, 0.15 - gap(t, plus(q, behind(back)), 9) / back);
+				let room = 1;
+				for (let far = 0.12; far < 5 && room > 0; ) { const h = gap(t, plus(q, behind(far)), 9); room = Math.min(room, h / far); far += Math.max(h * 0.8, far * 0.05); }
+				bad += 250 * Math.max(0, 0.15 - room);
 				yield;
 				// There should be land below and about, not dust or thin air: a few looks from where the camera will be
 				if (!best || bad < best.bad) {
@@ -194,6 +202,19 @@ export function createPlunge(random = Math.random) {
 					yield;
 				}
 			}
+			// No room to go on, or nothing worth seeing: go back a choice or more and take another way, unless that can be seen already
+			if (d < deepest) [patience, deepest] = [PATIENCE, d];
+			const again = past[Math.max(0, past.length - 1 - (PATIENCE - patience) / 2 | 0)];
+			if (!(best?.bad < 10) && patience > 0 && again && !settled(again.known)) {
+				patience--;
+				past.length = past.indexOf(again);
+				({ known, c } = again);
+				way.splice(0, way.length, ...again.way);
+				yield;
+				continue;
+			}
+			past.push({ known: d, c, way: way.slice(0, way.indexOf(end) + 1) });
+			if (past.length > 6) past.shift();
 			const q = best?.q ?? nearest();
 			if (q) {
 				// a step this small means next to nothing a few rounds earlier, so from there on the way is walked again
@@ -218,7 +239,8 @@ export function createPlunge(random = Math.random) {
 	}
 	/** What the shader needs to know to draw it from here. */
 	f.view = () => {
-		search(9); // what is on screen has to be settled
+		search(READY); // what is on screen has to be settled
+		shown = Math.min(shown, size());
 		const d = size(), t = table(d), { ahead, right, up } = facing(d);
 		return { eye: longer(ahead, -1), right, up, ahead, deep: d, home: [...t.c, t.size], at: t.at.flatMap((w, i) => [...w, t.g[i]]), map: t.m.flat(), good: t.r, spin };
 	};
@@ -239,7 +261,7 @@ export function createPlunge(random = Math.random) {
 		if (!(go > 0)) return;
 		f.deep += go * pace;
 		f.back += (1.3 * far - f.back) * (1 - Math.exp(-go * 0.8));
-		search(18, known > size() - 12 ? 4 : 1); // a little of the time goes into what comes later
+		search(AHEAD, known > size() - READY - 3 ? 4 : 1); // a little of the time goes into what comes later
 		while (way.length > 40 && way[1].r > size() + 6) way.shift();
 		// the letters stand as far away as the land at their feet
 		const land = lands(FOOT) || f.foot || 0.8;

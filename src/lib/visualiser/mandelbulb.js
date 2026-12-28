@@ -26,10 +26,12 @@ vec2 sq(vec2 v){ return vec2(v.x * v.x - v.y * v.y, 2. * v.x * v.y); }
 // How far q is from the surface, measured in sizes of the picture. Each round raises the point to the eighth power, turns it
 // and adds where it began. The first rounds are skipped, as many as this near to the middle can be.
 // seen: how near it came on its way to the upright planes, the level one and a ball half as large, and to the middle
+int level = 0; // where the last look began. The next one is mostly close by
 float bulb(vec3 q, int rounds, out vec4 seen){
 	float l = dot(q, q);
-	int k = 0;
-	while (k + 1 < LEVELS && l < uGood[k + 1]) k++;
+	while (level + 1 < LEVELS && l < uGood[level + 1]) level++;
+	while (level > 0 && l >= uGood[level]) level--;
+	int k = level;
 	bool more = k + 1 < LEVELS && uGood[k + 1] > 0.;
 	float far = more ? smoothstep(uGood[k + 1], min(6. * uGood[k + 1], uGood[k]), l) : 1.; // passes over from one beginning to the next
 	vec3 w = uAt[k].xyz + uMap[k] * q;
@@ -84,7 +86,7 @@ void main(){
 	float bold = 1.6, went = 0.; // the distance is nearly always understated, so rays take longer steps, and turn back if that was too much
 	vec4 seen, no;
 	bool hit = false;
-	for (int i = 0; i < 90 && t < FAR; i++) {
+	for (int i = 0; i < 70 && t < FAR; i++) {
 		h = bulb(uEye + d * t, ROUNDS, seen);
 		if (h < -px * t && bold > 1.) { t -= .7 * went; bold = .9; continue; }
 		if (h < px * t) { hit = true; break; }
@@ -95,7 +97,7 @@ void main(){
 		vec3 p = uEye + d * t;
 		float e = px * t;
 		// which way the surface faces
-		vec3 n = normalize(vec3(bulb(p + vec3(e, 0., 0.), ROUNDS, no), bulb(p + vec3(0., e, 0.), ROUNDS, no), bulb(p + vec3(0., 0., e), ROUNDS, no)) - bulb(p, ROUNDS, no));
+		vec3 n = normalize(vec3(bulb(p + vec3(e, 0., 0.), ROUNDS, no), bulb(p + vec3(0., e, 0.), ROUNDS, no), bulb(p + vec3(0., 0., e), ROUNDS, no)) - h);
 		// how closed in it is here, by how near the surface still is a little way out. Each frame looks at other distances
 		float luck = fract(52.9829189 * fract(dot(gl_FragCoord.xy + uTurn * 5.588238, vec2(.06711056, .00583715))));
 		float shut = 0., share = .72, reach = ((.012 + .008 * t) + e) * exp2(2. * luck);
