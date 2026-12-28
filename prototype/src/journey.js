@@ -49,7 +49,7 @@ function fbm(x, y, oct = 5) {
 }
 /** Rests every few milliseconds, so building the world never holds up a tap or a scroll. */
 const nextTurn = () => (globalThis.scheduler?.yield ? scheduler.yield() : new Promise((go) => { const c = new MessageChannel(); c.port1.onmessage = go; c.port2.postMessage(0); }));
-function pacer(signal, ms = 8) {
+function pacer(signal, ms = 5) {
 	let since = performance.now();
 	return {
 		tired: () => performance.now() - since > ms,
@@ -594,6 +594,7 @@ export async function createJourney(canvas, { labels = null, pixelRatio = Math.m
 	const card = context.getExtension('WEBGL_debug_renderer_info');
 	calm ||= !!card && /swiftshader|llvmpipe|software|basic render/i.test(context.getParameter(card.UNMASKED_RENDERER_WEBGL));
 	const renderer = new THREE.WebGLRenderer({ canvas, context });
+	renderer.debug.checkShaderErrors = false; // every check waits for the graphics side
 	// Shaders are built on the graphics side. Asking about one too early makes the whole page wait for it, so let that
 	// side catch up first.
 	const settled = async () => {
@@ -605,22 +606,34 @@ export async function createJourney(canvas, { labels = null, pixelRatio = Math.m
 		}
 		context.deleteSync(fence);
 	};
-	const compile = async (what, view, into) => {
-		if (context.getExtension('KHR_parallel_shader_compile')) await renderer.compileAsync(what, view, into);
-		else {
-			renderer.compile(what, view, into);
-			await settled();
-		}
+	const compile = async (what, view, { into = null, target = null } = {}) => {
+		const own = context.getExtension('KHR_parallel_shader_compile');
+		renderer.setRenderTarget(target); // drawing into a texture takes other shaders than drawing on the screen
+		const ready = own ? renderer.compileAsync(what, view, into) : renderer.compile(what, view, into);
+		renderer.setRenderTarget(null);
+		await (own ? ready : settled());
 		signal?.throwIfAborted();
+		for (const program of [...renderer.info.programs]) {
+			if (tired()) await breathe();
+			if (!program.usedTimes) continue;
+			program.getUniforms();
+			program.getAttributes();
+		}
 	};
 	// Some of the work is only done the first time a thing is drawn, so do that out of sight as well. The target passes for
 	// a headset's, because those get the same shaders as the screen.
-	const rehearse = async () => {
+	const rehearse = async (parts) => {
 		const trial = new THREE.WebGLRenderTarget(4, 4, { colorSpace: THREE.SRGBColorSpace });
 		trial.isXRRenderTarget = true;
-		renderer.setRenderTarget(trial);
-		renderer.render(scene, cam);
-		renderer.setRenderTarget(null);
+		for (const part of parts) {
+			const hidden = scene.children.filter((c) => c !== part && !c.isLight && c.visible);
+			for (const c of hidden) c.visible = false;
+			renderer.setRenderTarget(trial);
+			renderer.render(scene, cam);
+			renderer.setRenderTarget(null);
+			for (const c of hidden) c.visible = true;
+			if (tired()) await breathe();
+		}
 		trial.dispose();
 		await settled();
 	};
@@ -892,8 +905,10 @@ export async function createJourney(canvas, { labels = null, pixelRatio = Math.m
 
 	await breathe();
 	const pm = new THREE.PMREMGenerator(renderer), room = new RoomEnvironment();
-	await compile(room, cam);
-	scene.environment = pm.fromScene(room, 0.04).texture;
+	const indoors = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+	await compile(room, cam, { target: indoors });
+	scene.environment = pm.fromScene(room, 0.04, 0.1, 100, { size: 128 }).texture;
+	indoors.dispose();
 	pm.dispose();
 	room.dispose();
 	await settled();
@@ -912,11 +927,11 @@ export async function createJourney(canvas, { labels = null, pixelRatio = Math.m
 		loadCamperVan(vanUrl, look)
 			.catch((err) => (vanFallbackUrl ? loadCamperVan(vanFallbackUrl, look) : Promise.reject(err)))
 			.then(async (van) => {
-				await compile(van, cam, scene);
+				await compile(van, cam, { into: scene });
 				van.position.copy(bus.position);
 				van.rotation.copy(bus.rotation);
 				scene.add(van);
-				const drawn = rehearse();
+				const drawn = rehearse([van]);
 				scene.remove(van); // it is not on the road until all of it is ready
 				await drawn;
 				van.position.copy(bus.position);
@@ -1118,7 +1133,7 @@ export async function createJourney(canvas, { labels = null, pixelRatio = Math.m
 	cam.position.copy(camPos);
 	cam.lookAt(camLook);
 	await compile(scene, cam);
-	await rehearse();
+	await rehearse(scene.children.filter((c) => !c.isLight && c.visible));
 	state.last = state.t0 = performance.now();
 	raf = requestAnimationFrame(loop);
 	if (vanUrl) ('requestIdleCallback' in window ? requestIdleCallback : setTimeout)(() => signal?.aborted || fetchVan());
