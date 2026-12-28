@@ -24,9 +24,12 @@ float bulb(vec3 p, int rounds, out vec4 seen){
 	float m = dot(w, w), grow = 1.;
 	seen = vec4(9.);
 	for (int i = 0; i < rounds; i++) {
-		grow = 8. * m * m * m * sqrt(m) * grow + 1.;
 		float out_ = max(length(w.xy), 1e-9);
 		vec2 a = sq(sq(sq(vec2(w.z, out_)))), b = sq(sq(sq(w.xy / out_)));
+		// near its poles a round stretches space up to eight times as much sideways as along, and rays that do not allow for that
+		// jump through the surface and leave crumbs and holes. A part of it is enough, and keeps the finest detail
+		float along = m * m * m * sqrt(m);
+		grow = 8. * along * sqrt(sqrt(max(1., abs(a.y) / (out_ * along + 1e-20)))) * grow + 1.;
 		vec3 v = vec3(a.y * b, a.x);
 		v.yz = vec2(uSpin.z * v.y - uSpin.w * v.z, uSpin.w * v.y + uSpin.z * v.z);
 		w = vec3(uSpin.x * v.x - uSpin.y * v.y, uSpin.y * v.x + uSpin.x * v.y, v.z) + p;
