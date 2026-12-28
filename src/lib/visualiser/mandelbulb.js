@@ -83,12 +83,14 @@ void main(){
 	vec2 at = gl_FragCoord.xy + uShake;
 	vec3 d = ray((at / uRays - .5) * vec2(uRes.x / uRes.y, 1.) * uZoom);
 	float px = uZoom / (uRes.y * LENS), t = texelFetch(uStart, ivec2(gl_FragCoord.xy) / ${BLOCK}, 0).r, h = 1.;
-	float bold = 1.6, went = 0.; // the distance is nearly always understated, so rays take longer steps, and turn back if that was too much
+	// The distance is nearly always understated, so rays take longer steps. One that lands much nearer to the surface than it set out
+	// may have jumped through something thin: it goes back to where it knew the way was free, and on from there with care
+	float bold = 1.6, went = 0.;
 	vec4 seen, no;
 	bool hit = false;
-	for (int i = 0; i < 70 && t < FAR; i++) {
+	for (int i = 0; i < 120 && t < FAR; i++) {
 		h = bulb(uEye + d * t, ROUNDS, seen);
-		if (h < -px * t && bold > 1.) { t -= .7 * went; bold = .9; continue; }
+		if (bold > 1. && h < .2 * went) { t -= went * (1. - 1. / bold); bold = .9; continue; }
 		if (h < px * t) { hit = true; break; }
 		t += went = h * bold;
 	}
