@@ -1,5 +1,5 @@
 // Draws the small picture of each scene that the visualiser's controls show: src/lib/visualiser/stills.
-// They are ready-made so that opening the page does not have to draw all four. Run this again when a scene changes.
+// They are ready-made so that opening the page does not have to draw them all. Run this again when a scene changes.
 // Needs Playwright, which the site itself does not. From prototype/:
 //   npm i --no-save playwright && node tools/scene-stills.mjs
 import { build } from 'esbuild';
@@ -11,6 +11,7 @@ const js = (await build({
 		contents: `
 			import { createRenderer, DEFAULTS } from '../src/lib/visualiser/renderer.js';
 			import { createPretend } from '../src/lib/visualiser/pretend.js';
+			import { restNear } from '../src/lib/visualiser/dive.js';
 			window.draw = async () => {
 				const canvas = document.createElement('canvas'), R = createRenderer(canvas, { small: true }), small = document.createElement('canvas');
 				R.size(1024, 576);
@@ -21,7 +22,8 @@ const js = (await build({
 					await R.prepare(s.id);
 					const music = createPretend({ arrange: false });
 					music.skip(s.id === 'embers' ? 11 : 9.25);
-					for (let i = 0; i < (s.needs ? 40 : 3); i++) R.render(music.step(1 / 60), { ...DEFAULTS, scene: s.id }, i ? 1 / 60 : 2);
+					if (s.id === 'mandelbrot') music.frame.dive = restNear(0);
+					for (let i = 0; i < (s.needs ? 40 : 3) || R.scene(s.id).busy; i++) R.render(music.step(1 / 60), { ...DEFAULTS, scene: s.id }, i ? 1 / 60 : 2);
 					g.drawImage(canvas, 0, 0, 384, 216);
 					out[s.id] = small.toDataURL('image/webp', 0.7).split(',')[1];
 				}

@@ -13,9 +13,10 @@ import totality from './stills/totality.webp';
 import rift from './stills/rift.webp';
 import weave from './stills/weave.webp';
 import embers from './stills/embers.webp';
+import mandelbrot from './stills/mandelbrot.webp';
 
 const STORE = 'eclipse-visualiser', LOGO_STORE = 'eclipse-visualiser-logos', FONT_STORE = 'eclipse-visualiser-fonts';
-const STILLS = { totality, rift, weave, embers }; // drawn by prototype/tools/scene-stills.mjs
+const STILLS = { totality, rift, weave, embers, mandelbrot }; // drawn by prototype/tools/scene-stills.mjs
 const FADERS = [
 	['intensity', 'Reaction', 0.2, 2, 'How hard the picture reacts to the music'],
 	['motion', 'Movement', 0.2, 2.2, 'How fast everything drifts between beats'],
@@ -118,6 +119,7 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 	function frame() {
 		const f = ears.read();
 		if (f.time === checked) return f;
+		f.motion = settings.motion;
 		checked = f.time;
 		// a new scene after so many bars, but never in the middle of a story: a breakdown, its riser and the first
 		// four bars after the drop all belong to the scene they started in
