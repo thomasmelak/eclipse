@@ -4,7 +4,7 @@
 import { createGl, QUAD } from './gl.js';
 import { COMMON } from './common.glsl.js';
 import { SCENES } from './scenes.js';
-import { PALETTES } from './palettes.js';
+import { moodOf } from './palettes.js';
 import { drawWord } from './word.js';
 import { fontOf, addFace, addSheet } from './fonts.js';
 import { BINS, ROWS } from './listener.js';
@@ -122,7 +122,7 @@ export function createRenderer(canvas, { small = false } = {}) {
 	}
 
 	let rested = Infinity, due = true, seen = '', settled = true;
-	const LOOKS = ['scene', 'palette', 'intensity', 'motion', 'glow', 'trails', 'word', 'font', 'wordHide', 'logoHide', 'logoMode', 'blackout'];
+	const LOOKS = ['scene', 'palette', 'colors', 'intensity', 'motion', 'glow', 'trails', 'word', 'font', 'wordHide', 'logoHide', 'logoMode', 'blackout'];
 	const SOUNDS = ['brk', 'rise', 'open', 'flow', 'tide', 'level', 'loud', 'hit', 'low', 'mid', 'high', 'kick', 'beat', 'rows', 'rowFrac'];
 	/** With no music nothing moves, so there is nothing new to draw once the last changes have settled in. */
 	function resting(f, set, dt) {
@@ -198,7 +198,7 @@ export function createRenderer(canvas, { small = false } = {}) {
 			}
 		} else wordMix = Math.min(want ? 1 : 0, wordMix + dt * 1.3);
 		// colours drift from one mood to the next
-		const goal = (PALETTES.find((p) => p.id === set.palette) ?? PALETTES[0]).colors;
+		const goal = moodOf(set).colors;
 		colors ??= goal.map((c) => c.slice());
 		const ease = 1 - Math.exp(-dt * 3.5);
 		goal.forEach((c, i) => c.forEach((v, j) => (colors[i][j] += (v - colors[i][j]) * ease)));
@@ -272,4 +272,4 @@ export function createRenderer(canvas, { small = false } = {}) {
 	};
 }
 
-export const DEFAULTS = { scene: 'totality', palette: 'gold', intensity: 1, motion: 1, glow: 1, trails: 0.25, word: '', font: 'wide', fonts: [], wordHide: false, logos: [], logoMode: 'strip', logoHide: false, logoInk: 'original', logoSize: 1, logoPlace: {}, texts: [], blackout: false, auto: 32 };
+export const DEFAULTS = { scene: 'totality', palette: 'gold', colors: null, intensity: 1, motion: 1, glow: 1, trails: 0.25, word: '', font: 'wide', fonts: [], wordHide: false, logos: [], logoMode: 'strip', logoHide: false, logoInk: 'original', logoSize: 1, logoPlace: {}, texts: [], blackout: false, auto: 32 };

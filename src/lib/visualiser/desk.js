@@ -4,7 +4,7 @@
 import { createListener } from './listener.js';
 import { DEFAULTS } from './renderer.js';
 import { createStage } from './stage.js';
-import { PALETTES } from './palettes.js';
+import { PALETTES, ROLES, moodOf } from './palettes.js';
 import { readLogo, MAX_LOGOS, INKS } from './logos.js';
 import { MAX_TEXTS, TEXT_INKS, forgetShapes } from './texts.js';
 import { mountFontPicker } from './font-picker.js';
@@ -26,6 +26,8 @@ const FADERS = [
 // the logos and extra texts are arranged on the preview, and reach the projector together when Update is clicked
 const PLANNED = ['logos', 'texts', 'logoMode', 'logoInk', 'logoSize', 'logoPlace'];
 const CHANGES = [[0, 'By hand'], [16, '16 bars'], [32, '32 bars'], [64, '64 bars']];
+
+const stripes = (colors) => `linear-gradient(90deg,${colors.map((c, i) => `${c} ${i * 33.4}% ${(i + 1) * 33.4}%`).join(',')})`;
 
 // line up and space out: a guide, then the things it lines up
 const bar = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="1"/>`;
@@ -105,7 +107,7 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 				</section>
 				<section>
 					<h2>Look</h2>
-					<div class="vd-moods" role="group" aria-label="Colours">${PALETTES.map((p) => `<button data-palette="${p.id}"><i style="background:linear-gradient(90deg,${p.swatch.map((c, i) => `${c} ${i * 33.4}% ${(i + 1) * 33.4}%`).join(',')})"></i>${p.name}</button>`).join('')}</div>
+					<div class="vd-moods" role="group" aria-label="Colours">${PALETTES.map((p) => `<button data-palette="${p.id}"><i style="background:${stripes(p.swatch)}"></i>${p.name}</button>`).join('')}<button data-palette="custom"><i></i>Custom</button>${ROLES.map(([name, tip], i) => `<label title="${tip}"><input type="color" data-color="${i}">${name}</label>`).join('')}</div>
 					${FADERS.map(([k, l, a, b, tip]) => `<label class="vd-fader" title="${tip}">${l}<input type="range" min="${a}" max="${b}" step="0.01" data-set="${k}"></label>`).join('')}
 				</section>
 			</div>
@@ -234,6 +236,9 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 	function sync() {
 		root.querySelectorAll('[data-scene]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.scene === settings.scene)));
 		root.querySelectorAll('[data-palette]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.palette === settings.palette)));
+		const own = settings.colors ?? moodOf(settings).swatch; // until you choose your own, Custom starts from the colours in use
+		root.querySelectorAll('[data-color]').forEach((el, i) => (el.value = own[i]));
+		$('[data-palette="custom"] i').style.background = stripes(own);
 		root.querySelectorAll('[name="auto"]').forEach((r) => (r.checked = Number(r.value) === settings.auto));
 		setPressed('[data-do="blackout"]', settings.blackout);
 		$('.vd-dark').hidden = !settings.blackout;
@@ -415,7 +420,13 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 		if (b.dataset.line) handles.arrange(b.dataset.line);
 		if (b.dataset.scene) pick(b.dataset.scene);
 		if (b.dataset.logo) { logoNote.textContent = ''; setLogos(plan.logos.filter((l) => l.id !== b.dataset.logo)); }
-		if (b.dataset.palette) { settings.palette = b.dataset.palette; save(); sync(); }
+		if (b.dataset.palette) { if (b.dataset.palette === 'custom') settings.colors ??= moodOf(settings).swatch; settings.palette = b.dataset.palette; save(); sync(); }
+	});
+	for (const el of root.querySelectorAll('[data-color]')) el.addEventListener('input', () => {
+		settings.colors = (settings.colors ?? moodOf(settings).swatch).map((c, i) => (i === Number(el.dataset.color) ? el.value : c));
+		settings.palette = 'custom';
+		save();
+		sync();
 	});
 	// the drop button answers to the press, not the click, and holds for as long as it is held
 	const pad = $('[data-do="drop"]');
@@ -426,7 +437,7 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 	addEventListener('blur', letGo);
 	const onKey = (e) => {
 		if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
-		if (e.target.matches?.('input:not([type="range"], [type="radio"], [type="checkbox"], [type="file"]), select')) { if (e.key === 'Escape') e.target.blur(); return; }
+		if (e.target.matches?.('input:not([type="range"], [type="radio"], [type="checkbox"], [type="file"], [type="color"]), select')) { if (e.key === 'Escape') e.target.blur(); return; }
 		if (e.key === ' ' || e.key === 'n') e.preventDefault();
 		if (e.key === ' ') pad.classList.add('down');
 		if (e.key === 'f') fullScreen();
@@ -437,7 +448,7 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 	const onKeyUp = (e) => {
 		if (e.key !== ' ') return;
 		letGo();
-		if (e.target.matches?.('button')) e.preventDefault(); // or a focused button would fire as well
+		if (e.target.matches?.('button, [type="color"]')) e.preventDefault(); // or a focused button would fire as well
 	};
 	addEventListener('keyup', onKeyUp);
 

@@ -4,7 +4,7 @@
 import { dressLogo, onCard } from './logos.js';
 import { layoutAll, forgetShapes, LETTER } from './texts.js';
 import { fontOf, addFace } from './fonts.js';
-import { PALETTES } from './palettes.js';
+import { moodOf } from './palettes.js';
 
 export function mountLogos(canvas) {
 	const doc = canvas.ownerDocument, layer = doc.createElement('div');
@@ -50,7 +50,7 @@ export function mountLogos(canvas) {
 	/** Called every frame; does nothing until a setting or the shape of the screen changes. */
 	function sync(set) {
 		const w = layer.clientWidth, h = layer.clientHeight;
-		const key = JSON.stringify([w, h, set.logos.map((l) => l.id), set.texts, set.font, set.logoMode, set.logoHide, set.logoInk, set.logoSize, set.logoPlace, set.palette, set.blackout]);
+		const key = JSON.stringify([w, h, set.logos.map((l) => l.id), set.texts, set.font, set.logoMode, set.logoHide, set.logoInk, set.logoSize, set.logoPlace, set.palette, set.colors, set.blackout]);
 		if (key === drawn || !w || !h) return;
 		drawn = key;
 		const spots = layoutAll(set, w / h), lines = set.texts.filter((t) => t.text.trim());
@@ -74,7 +74,7 @@ export function mountLogos(canvas) {
 			card.face.dataset.ink = ink;
 			place(card, spots.find((s) => s.id === id));
 		}
-		const scene = (PALETTES.find((p) => p.id === set.palette) ?? PALETTES[0]).colors[1].map((v) => Math.round(255 * Math.min(1, v) ** (1 / 2.2)));
+		const scene = moodOf(set).colors[1].map((v) => Math.round(255 * Math.min(1, v) ** (1 / 2.2)));
 		if (String(scene) !== wasScene) layer.style.setProperty('--scene', `rgb(${(wasScene = String(scene))})`);
 	}
 	return { sync, remove() { for (const [k, c] of cards) drop(k, c); doc.fonts.removeEventListener('loadingdone', onFonts); layer.remove(); } };
