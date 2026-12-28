@@ -1,27 +1,39 @@
 // @ts-nocheck
-// The Mandelbulb scene: the Mandelbrot set's cousin in three dimensions, and a camera that flies over it for ever.
+// The Mandelbulb scene: the Mandelbrot set's cousin in three dimensions, and a camera that falls into it for ever (plunge.js).
 // There are no polygons. The formula itself says how far any point is from the surface, so every ray can step safely
 // through the dark until it lands. To keep that quick, one ray goes ahead for every block of pixels, and the picture is
 // smoothed over several frames, each looking a fraction of a pixel to the side.
 import { COMMON } from './common.glsl.js';
 import { QUAD } from './gl.js';
-import { LENS, FOOT } from './flight.js';
+import { LENS, FOOT, LEVELS, ROUNDS } from './plunge.js';
 
 const BLOCK = 6; // rays to a block, each way
 const SHARE = 0.5, MOST = 6e5; // rays are sent for this much of the picture's width and height, and no more than this many. The rest is filled in over the next frames
-const FAR = 5; // nothing of it is further away than this
+const FAR = 6; // nothing further away than this can be seen
 
 const BULB = `
 uniform vec3 uEye, uRight, uUp, uAhead;
-uniform vec4 uSpin; // two slow turns inside the formula: the shape is never the same twice
 uniform vec2 uShake, uRays; // this frame's fraction of a ray's own patch, and how many rays there are across and up
+// Where the point in the middle has got to after each round, how space has been turned and stretched around it (see plunge.js),
+// and how near to it that is good enough
+uniform vec4 uAt[${LEVELS}], uHome; // uHome: the point itself, and the size of the picture
+uniform vec4 uSpin; // two turns inside the formula: another shape every time
+uniform mat3 uMap[${LEVELS}];
+uniform float uGood[${LEVELS}];
+const int LEVELS = ${LEVELS}, ROUNDS = ${ROUNDS};
 const float LENS = ${LENS.toFixed(2)}, FAR = ${FAR.toFixed(1)};
 vec2 sq(vec2 v){ return vec2(v.x * v.x - v.y * v.y, 2. * v.x * v.y); }
-// How far p is from the surface. Each round raises the point to the eighth power, turns it and adds where it began.
+// How far q is from the surface, measured in sizes of the picture. Each round raises the point to the eighth power, turns it
+// and adds where it began. The first rounds are skipped, as many as this near to the middle can be.
 // seen: how near it came on its way to the upright planes, the level one and a ball half as large, and to the middle
-float bulb(vec3 p, int rounds, out vec4 seen){
-	vec3 w = p;
-	float m = dot(w, w), grow = 1.;
+float bulb(vec3 q, int rounds, out vec4 seen){
+	float l = dot(q, q);
+	int k = 0;
+	while (k + 1 < LEVELS && l < uGood[k + 1]) k++;
+	bool more = k + 1 < LEVELS && uGood[k + 1] > 0.;
+	float far = more ? smoothstep(uGood[k + 1], min(6. * uGood[k + 1], uGood[k]), l) : 1.; // passes over from one beginning to the next
+	vec3 w = uAt[k].xyz + uMap[k] * q;
+	float m = dot(w, w), grow = uAt[k].w;
 	seen = vec4(9.);
 	for (int i = 0; i < rounds; i++) {
 		float out_ = max(length(w.xy), 1e-9);
@@ -29,12 +41,18 @@ float bulb(vec3 p, int rounds, out vec4 seen){
 		// near its poles a round stretches space up to eight times as much sideways as along, and rays that do not allow for that
 		// jump through the surface and leave crumbs and holes. A part of it is enough, and keeps the finest detail
 		float along = m * m * m * sqrt(m);
-		grow = 8. * along * sqrt(sqrt(max(1., abs(a.y) / (out_ * along + 1e-20)))) * grow + 1.;
+		grow = 8. * along * sqrt(sqrt(max(1., abs(a.y) / (out_ * along + 1e-20)))) * grow + uHome.w;
 		vec3 v = vec3(a.y * b, a.x);
 		v.yz = vec2(uSpin.z * v.y - uSpin.w * v.z, uSpin.w * v.y + uSpin.z * v.z);
-		w = vec3(uSpin.x * v.x - uSpin.y * v.y, uSpin.y * v.x + uSpin.x * v.y, v.z) + p;
+		w = vec3(uSpin.x * v.x - uSpin.y * v.y, uSpin.y * v.x + uSpin.x * v.y, v.z) + uHome.xyz + q * uHome.w;
+		float part = i == ROUNDS - 1 ? 1. - far : 1.;
+		if (i == 0 && more) {
+			w = mix(uAt[k + 1].xyz + uMap[k + 1] * q, w, far);
+			grow = mix(uAt[k + 1].w, grow, far);
+			part = far;
+		}
 		m = dot(w, w);
-		seen = min(seen, vec4(min(abs(w.x), abs(w.y)), abs(w.z), abs(m - .3), m));
+		seen = min(seen, mix(vec4(9.), vec4(min(abs(w.x), abs(w.y)), abs(w.z), abs(m - .3), m), part));
 		if (m > 64.) break;
 	}
 	return .25 * log(m) * sqrt(m) / grow;
@@ -49,7 +67,7 @@ void main(){
 	float thick = ${(BLOCK * 0.85).toFixed(1)} * uZoom / (uRays.y * LENS), t = 0.;
 	vec4 no;
 	for (int i = 0; i < 70 && t < FAR; i++) {
-		float h = bulb(uEye + d * t, 6, no) * .85 - t * thick;
+		float h = bulb(uEye + d * t, ROUNDS, no) * .85 - t * thick;
 		if (h < t * thick * .5) break; // too close to go on together
 		t += h * .95;
 	}
@@ -57,30 +75,32 @@ void main(){
 }`;
 const LAND = COMMON + BULB + `
 uniform sampler2D uStart;
-uniform float uHeight, uTurn;
+uniform float uTurn;
 uniform int uCare;
 void main(){
 	vec2 at = gl_FragCoord.xy + uShake;
 	vec3 d = ray((at / uRays - .5) * vec2(uRes.x / uRes.y, 1.) * uZoom);
 	float px = uZoom / (uRes.y * LENS), t = texelFetch(uStart, ivec2(gl_FragCoord.xy) / ${BLOCK}, 0).r, h = 1.;
+	float bold = 1.6, went = 0.; // the distance is nearly always understated, so rays take longer steps, and turn back if that was too much
 	vec4 seen, no;
 	bool hit = false;
 	for (int i = 0; i < 90 && t < FAR; i++) {
-		h = bulb(uEye + d * t, 6, seen);
-		t += h * 1.15; // the distance is always understated, so a little more is safe
+		h = bulb(uEye + d * t, ROUNDS, seen);
+		if (h < -px * t && bold > 1.) { t -= .7 * went; bold = .9; continue; }
 		if (h < px * t) { hit = true; break; }
+		t += went = h * bold;
 	}
 	vec3 col = uDeep * .55;
 	if (hit || t < FAR) {
 		vec3 p = uEye + d * t;
 		float e = px * t;
 		// which way the surface faces
-		vec3 n = normalize(vec3(bulb(p + vec3(e, 0., 0.), 6, no), bulb(p + vec3(0., e, 0.), 6, no), bulb(p + vec3(0., 0., e), 6, no)) - bulb(p, 6, no));
+		vec3 n = normalize(vec3(bulb(p + vec3(e, 0., 0.), ROUNDS, no), bulb(p + vec3(0., e, 0.), ROUNDS, no), bulb(p + vec3(0., 0., e), ROUNDS, no)) - bulb(p, ROUNDS, no));
 		// how closed in it is here, by how near the surface still is a little way out. Each frame looks at other distances
 		float luck = fract(52.9829189 * fract(dot(gl_FragCoord.xy + uTurn * 5.588238, vec2(.06711056, .00583715))));
-		float shut = 0., share = .72, reach = (.02 * mix(uHeight, t, .5) + e) * exp2(2. * luck);
+		float shut = 0., share = .72, reach = ((.012 + .008 * t) + e) * exp2(2. * luck);
 		for (int i = 0; i < 2; i++) {
-			shut += share * max(reach - bulb(p + n * reach, 4, no), 0.) / reach;
+			shut += share * max(reach - bulb(p + n * reach, ROUNDS - 2, no), 0.) / reach;
 			share *= .5;
 			reach *= 5.;
 		}
@@ -89,10 +109,10 @@ void main(){
 		vec3 L = normalize(uRight * .75 + uUp * .62 + uAhead * .1);
 		float sun = max(dot(n, L), 0.);
 		if (sun > 0.) {
-			float x = (e * 3. + .02 * uHeight), lit = 1., last = 1e9;
+			float x = e * 3. + .012, lit = 1., last = 1e9;
 			for (int i = 0; i < uCare; i++) {
 				// how near the way to the light passes, worked out between the last two steps as well, so few steps leave no bands
-				float g = bulb(p + n * e * 2. + L * x, 4, no), y = g * g / (2. * last);
+				float g = bulb(p + n * e * 2. + L * x, ROUNDS - 2, no), y = g * g / (2. * last);
 				lit = min(lit, 7. * sqrt(max(g * g - y * y, 0.)) / max(x - y, 1e-5));
 				last = g;
 				x += clamp(g, .5 * x, 1.5 * x);
@@ -107,7 +127,7 @@ void main(){
 		col = rock * uLine * (sun * (1.7 + .5 * uLoud + .7 * uHit) + .06 * open);
 		col += (mix(uHot, uGlow, vein) * vein * 1.1 + uHot * (thread * .5 + .4 * smoothstep(.85, .3, deep))) * (.3 + .7 * smoothstep(1.05, .55, deep)) * (.22 + .5 * uLoud + 2.4 * heat + .7 * uHit * (1. - tone));
 		col += uGlow * back * .2 * open;
-		col = mix(col, uDeep * .55 + mix(uHot, uGlow, .2) * (.006 + .02 * uLoud), 1. - exp(-t * t * .11 / (.05 + uHeight * uHeight)));
+		col = mix(col, uDeep * .55 + mix(uHot, uGlow, .2) * (.006 + .02 * uLoud) * smoothstep(FAR, 2.5, t), 1. - exp(-t * t * .12));
 	}
 	o = vec4(max(col, 0.), min(t, FAR));
 }`;
@@ -115,7 +135,7 @@ void main(){
 const BLEND = COMMON + BULB + `
 uniform sampler2D uNew, uOld;
 uniform vec3 uWas[4]; // the camera a frame ago: eye, right, up, ahead
-uniform float uKeep, uFoot;
+uniform float uKeep, uFoot, uCloser; // uCloser: how much smaller the picture was made since
 vec3 squeeze(vec3 c){ return c / (1. + max(c.r, max(c.g, c.b))); }
 vec4 old(vec2 uv){
 	// along smooth curves, or it would grow softer with every frame
@@ -157,7 +177,7 @@ void main(){
 	sum /= 9.;
 	vec3 wide = sqrt(max(sum2 / 9. - sum * sum, 0.)) * 1.25;
 	// where this point was in the last frame
-	vec3 p = uEye + ray((gl_FragCoord.xy / uRes - .5) * vec2(uRes.x / uRes.y, 1.) * uZoom) * t - uWas[0];
+	vec3 p = (uEye + ray((gl_FragCoord.xy / uRes - .5) * vec2(uRes.x / uRes.y, 1.) * uZoom) * t) * uCloser - uWas[0];
 	float z = dot(p, uWas[3]);
 	vec2 uv = vec2(dot(p, uWas[1]), dot(p, uWas[2])) / max(z, 1e-4) * LENS / (vec2(uRes.x / uRes.y, 1.) * uZoom) + .5;
 	float fresh = z > 0. && uv == clamp(uv, 0., 1.) ? mix(1., .16 * min(all_, 1.) + .004, uKeep) : 1.;
@@ -188,11 +208,11 @@ export function mandelbulb(G) {
 	const { gl } = G;
 	const scout = G.program(QUAD, SCOUT), land = G.program(QUAD, LAND), blend = G.program(QUAD, BLEND), show = G.program(QUAD, SHOW);
 	const halton = (i, base) => { let f = 1, r = 0; for (; i > 0; i = Math.floor(i / base)) { f /= base; r += f * (i % base); } return r - 0.5; };
-	let start, now, kept, next, rays, was = null, count = 0, seen = '';
+	let start, now, kept, next, rays, was = null, before = 0, count = 0, seen = '';
 	const scene = {
 		busy: true,
 		draw(u, target, f) {
-			const { w, h } = target, c = f.flight;
+			const { w, h } = target, c = f.plunge, v = c.view();
 			if (kept?.w !== w || kept.h !== h) {
 				[start, now, kept, next].forEach((t) => t?.free());
 				const share = Math.min(SHARE, Math.sqrt(MOST / (w * h)));
@@ -203,14 +223,14 @@ export function mandelbulb(G) {
 				next = G.target(w, h);
 				was = null;
 			}
-			const here = [...c.eye, ...c.right, ...c.up, ...c.ahead];
+			const here = [...v.eye, ...v.right, ...v.up, ...v.ahead];
 			// it takes a few frames for the edges to settle after the last movement
-			const same = `${here}`;
+			const same = `${here} ${v.deep}`;
 			count = was === null || same !== seen ? 0 : count + 1;
 			seen = same;
 			scene.busy = count < 24;
 			scene.turn = ((scene.turn ?? 0) + 1) % 16;
-			const eye = { uEye: c.eye, uRight: c.right, uUp: c.up, uAhead: c.ahead, uSpin: c.spin, uRays: rays, uShake: [halton(scene.turn + 1, 2), halton(scene.turn + 1, 3)], uHeight: c.height };
+			const eye = { uEye: v.eye, uRight: v.right, uUp: v.up, uAhead: v.ahead, uAt: v.at, uMap: v.map, uGood: v.good, uSpin: v.spin, uHome: v.home, uRays: rays, uShake: [halton(scene.turn + 1, 2), halton(scene.turn + 1, 3)] };
 			start.bind();
 			scout.use(u, eye);
 			G.quad();
@@ -218,10 +238,11 @@ export function mandelbulb(G) {
 			land.use(u, eye, { uStart: start.tex, uCare: G.slow || G.small ? 6 : 9, uTurn: scene.turn });
 			G.quad();
 			next.bind();
-			blend.use(u, eye, { uNew: now.tex, uOld: kept.tex, uWas: was ?? here, uKeep: was ? 1 : 0, uFoot: c.foot * 0.84 });
+			blend.use(u, eye, { uNew: now.tex, uOld: kept.tex, uWas: was ?? here, uCloser: was ? Math.exp(v.deep - before) : 1, uKeep: was ? 1 : 0, uFoot: (c.foot || 0.8) * 0.84 });
 			G.quad();
 			[kept, next] = [next, kept];
 			was = here;
+			before = v.deep;
 			target.bind();
 			show.use(u, { uPicture: kept.tex });
 			G.quad();

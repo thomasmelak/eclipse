@@ -646,5 +646,5 @@ export const SCENES = [
 	{ id: 'weave', name: 'Weave', line: 'Tibeb cloth, every ring stepping to its own sound', make: weave },
 	{ id: 'embers', name: 'Embers', line: 'Sparks that build the van, the acacia, the sun', needs: 'float', make: embers },
 	{ id: 'mandelbrot', name: 'Mandelbrot', line: 'An endless fall, its lines plucked like strings', steady: true, make: mandelbrot },
-	{ id: 'mandelbulb', name: 'Mandelbulb', line: 'The same set in 3D, its folds glowing with the sound', steady: true, make: mandelbulb }
+	{ id: 'mandelbulb', name: 'Mandelbulb', line: 'Falling for ever into the same set in 3D', steady: true, make: mandelbulb }
 ];

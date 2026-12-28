@@ -3,7 +3,7 @@
 // off the sun, a riser brings it back, and the drop closes it. Everything here moves only while there is music:
 // when it stops, so does the picture.
 import { createDive } from './dive.js';
-import { createFlight } from './flight.js';
+import { createPlunge } from './plunge.js';
 
 export const TURNS = 16; // rings of cloth, each stepping to its own part of the sound
 export const STRINGS = 9; // notes of the strings in the Mandelbrot scene, from bass to hats
@@ -19,7 +19,7 @@ export const beginning = () => ({
 	flow: 0, tide: 0, // the clocks: flow only runs forward, the tide turns and runs in during a riser
 	pace: 1, wave: 9, // how fast the land goes by, and seconds since the last drop
 	dive: -1.3, way: createDive(), motion: 1, // how deep into the Mandelbrot set, by which way, and the Movement fader
-	flight: createFlight(), // the camera over the Mandelbulb
+	plunge: createPlunge(), // and the one that falls into the Mandelbulb
 	strings: new Float32Array(STRINGS * 2), // how far each string swings, and where in its swing it is
 	turns: new Float32Array(TURNS)
 });
@@ -62,9 +62,8 @@ export function createStory(f, { bins, rows }) {
 		// and all a drop does is throw it forward
 		fall = follow(fall, push * 0.22 * f.motion * (1 - 0.85 * Math.max(out, smooth(f.rise / 0.16))) + 3.2 * f.drop, f.drop > 0.3 ? 7 : 4, go);
 		f.dive += go * fall;
-		// the one that flies over the Mandelbulb goes just as fast. A breakdown lets it rise until the whole shape is there to see,
-		// and a riser brings it down to the surface
-		f.flight.step(go, { pace: fall, far: out * (1 - smooth(f.rise / 0.3)), near: smooth(f.rise) });
+		// the one that falls into the Mandelbulb goes just as fast. A breakdown draws it back from the surface, a riser brings it in again
+		f.plunge.step(go, { pace: fall, far: out * (1 - smooth(f.rise)) });
 		// its strings: each is plucked by the sounds that start in its own part of the spectrum, hums along with what stays, and
 		// rings on by itself, the bass longest
 		for (let i = 0, a = 0; i < STRINGS; i++) {
