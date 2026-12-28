@@ -14,9 +14,10 @@ import rift from './stills/rift.webp';
 import weave from './stills/weave.webp';
 import embers from './stills/embers.webp';
 import mandelbrot from './stills/mandelbrot.webp';
+import mandelbulb from './stills/mandelbulb.webp';
 
 const STORE = 'eclipse-visualiser', LOGO_STORE = 'eclipse-visualiser-logos', FONT_STORE = 'eclipse-visualiser-fonts';
-const STILLS = { totality, rift, weave, embers, mandelbrot }; // drawn by prototype/tools/scene-stills.mjs
+const STILLS = { totality, rift, weave, embers, mandelbrot, mandelbulb }; // drawn by prototype/tools/scene-stills.mjs
 const FADERS = [
 	['intensity', 'Reaction', 0.2, 2, 'How hard the picture reacts to the music'],
 	['motion', 'Movement', 0.2, 2.2, 'How fast everything drifts between beats'],

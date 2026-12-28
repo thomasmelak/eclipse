@@ -91,6 +91,7 @@ export function createGl(canvas) {
 						else if (type === gl.FLOAT_VEC2) gl.uniform2fv(loc, v);
 						else if (type === gl.FLOAT_VEC3) gl.uniform3fv(loc, v);
 						else if (type === gl.FLOAT_VEC4) gl.uniform4fv(loc, v);
+						else if (type === gl.FLOAT_MAT3) gl.uniformMatrix3fv(loc, false, v);
 						else if (type === gl.INT) gl.uniform1i(loc, v);
 					}
 				}
