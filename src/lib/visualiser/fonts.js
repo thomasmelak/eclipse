@@ -1,5 +1,5 @@
 // @ts-nocheck
-// Typefaces for the DJ name. Each one falls back to an Ethiopic face, so Amharic names work in all of them.
+// Typefaces for the text. Each one falls back to an Ethiopic face, so Amharic works in all of them.
 const sans = '"Noto Sans Ethiopic", system-ui, sans-serif', serif = '"Noto Serif Ethiopic", serif';
 const font = (id, name, style, family, back = sans) => ({ id, name, at: (px) => `${style} ${px}px "${family}", ${back}`, style: `${style} 1em "${family}", ${back}` });
 export const FONTS = [

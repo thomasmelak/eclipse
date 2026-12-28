@@ -1,6 +1,6 @@
 // @ts-nocheck
-// Handles over a live picture: drag a sponsor logo to move it, pull its corner to resize it.
-import { layoutLogos } from './logos.js';
+// Handles over a live picture: drag a logo or a line of text to move it, pull its corner to resize it, line several up at once.
+import { layoutAll } from './texts.js';
 
 const SNAP = 7; // pixels
 /** box covers the picture exactly. settings() returns the live settings; onchange(done) is called as they are edited. */
@@ -14,14 +14,14 @@ export function mountHandles(box, { settings, onchange }) {
 	layer.append(across, down);
 	box.append(layer);
 
-	const items = new Map();
+	const items = new Map(), picked = new Set(); // shift-click picks several, for lining up
 	let spots = [], aspect = 16 / 9, held = null;
 	const mode = () => (settings().logoMode === 'wall' ? 'wall' : 'strip');
 	function sync() {
 		const s = settings(), r = layer.getBoundingClientRect();
 		if (r.width > 1 && r.height > 1) aspect = r.width / r.height;
-		spots = s.logoHide || s.blackout ? [] : layoutLogos(s, aspect);
-		for (const [id, el] of items) if (!spots.some((p) => p.id === id)) { el.remove(); items.delete(id); }
+		spots = s.blackout ? [] : layoutAll(s, aspect);
+		for (const [id, el] of items) if (!spots.some((p) => p.id === id)) { el.remove(); items.delete(id); picked.delete(id); }
 		for (const p of spots) {
 			let el = items.get(p.id);
 			if (!el) {
@@ -30,13 +30,37 @@ export function mountHandles(box, { settings, onchange }) {
 				el.tabIndex = 0;
 				el.dataset.id = p.id;
 				el.setAttribute('role', 'group');
-				el.setAttribute('aria-label', `${p.name}. Arrow keys move it, plus and minus resize it.`);
 				el.append(Object.assign(document.createElement('i'), { className: 'vh-grip' }));
 				items.set(p.id, el);
 				layer.append(el);
 			}
+			el.setAttribute('aria-label', `${p.name}. Arrow keys move it, plus and minus resize it.`);
 			el.style.cssText = `left:${(p.x - p.w / 2) * 100}%;top:${(p.y - p.h / 2) * 100}%;width:${p.w * 100}%;height:${p.h * 100}%`;
+			el.classList.toggle('picked', picked.has(p.id));
 		}
+	}
+	/** Line up the picked ones, or all of them: left, centre, right, top, middle, bottom, or 'across' and 'down' for equal gaps. */
+	function arrange(how) {
+		const some = spots.filter((p) => picked.has(p.id)), list = some.length > 1 ? some : spots;
+		if (list.length < 2) return;
+		const [v, size] = ['left', 'centre', 'right', 'across'].includes(how) ? ['x', 'w'] : ['y', 'h'];
+		const from = Math.min(...list.map((p) => p[v] - p[size] / 2)), to = Math.max(...list.map((p) => p[v] + p[size] / 2)), at = new Map();
+		if (how === 'across' || how === 'down') {
+			const line = [...list].sort((a, b) => a[v] - b[v]), full = line.reduce((s, p) => s + p[size], 0), n = line.length - 1;
+			let gap = (to - from - full) / n, edge = from;
+			// too close together to have a gap: open one up, as far as the screen allows
+			if (gap < 0.02) {
+				gap = Math.min(0.02, (0.96 - full) / n);
+				edge = Math.max(0.02, Math.min((from + to - full - gap * n) / 2, 0.98 - full - gap * n));
+			}
+			for (const p of line) { at.set(p.id, edge + p[size] / 2); edge += p[size] + gap; }
+		} else for (const p of list) at.set(p.id, how === 'left' || how === 'top' ? from + p[size] / 2 : how === 'right' || how === 'bottom' ? to - p[size] / 2 : (from + to) / 2);
+		const s = settings(), all = { ...s.logoPlace[mode()] };
+		// everything is pinned where it is, so the ones that were never moved don't shift later
+		for (const p of list) all[p.id] = { x: p.x, y: p.y, k: p.k, [v]: at.get(p.id) };
+		s.logoPlace = { ...s.logoPlace, [mode()]: all };
+		sync();
+		onchange(true);
 	}
 	function put(id, place, done) {
 		const s = settings(), all = { ...s.logoPlace[mode()] };
@@ -58,6 +82,9 @@ export function mountHandles(box, { settings, onchange }) {
 		const el = e.target.closest('.vh-item');
 		if (!el || e.button) return;
 		e.preventDefault();
+		if (e.shiftKey) { if (!picked.delete(el.dataset.id)) picked.add(el.dataset.id); }
+		else if (!picked.has(el.dataset.id)) picked.clear();
+		sync();
 		el.focus({ preventScroll: true });
 		const p = spots.find((q) => q.id === el.dataset.id);
 		held = { el, p, sx: e.clientX, sy: e.clientY, size: e.target.className === 'vh-grip', moved: false };
@@ -107,13 +134,15 @@ export function mountHandles(box, { settings, onchange }) {
 	layer.addEventListener('pointercancel', onUp);
 	layer.addEventListener('keydown', onKey);
 	layer.addEventListener('dblclick', onDouble);
+	const onAway = (e) => { if (picked.size && box.contains(e.target) && !e.target.closest('.vh-item')) { picked.clear(); sync(); } }; // a click on the picture itself lets them go
+	document.addEventListener('pointerdown', onAway);
 	const watch = new ResizeObserver(sync);
 	watch.observe(layer);
 	return {
-		sync,
+		sync, arrange,
 		/** Has anything been moved in the layout on screen? */
 		moved: () => Object.keys(settings().logoPlace[mode()] ?? {}).length > 0,
 		reset() { const s = settings(); s.logoPlace = { ...s.logoPlace, [mode()]: {} }; sync(); onchange(true); },
-		remove() { watch.disconnect(); layer.remove(); }
+		remove() { watch.disconnect(); document.removeEventListener('pointerdown', onAway); layer.remove(); }
 	};
 }

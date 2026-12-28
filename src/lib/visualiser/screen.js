@@ -7,7 +7,7 @@ import { DEFAULTS } from './renderer.js';
 export function mountScreen(root, { deskUrl = '../' } = {}) {
 	root.innerHTML = `<div class="vs"><canvas></canvas><p class="vs-hint" role="status"></p></div>`;
 	const box = root.querySelector('.vs'), hint = root.querySelector('.vs-hint');
-	const alone = createListener(); // with no controls it drifts quietly instead of going dark
+	const alone = createListener(); // with no controls there is no music, so the picture stands still
 	let last = { ...DEFAULTS, auto: 0 }, known = null, stage = null, lock = null, timer = 0;
 
 	function desk() {
@@ -21,6 +21,9 @@ export function mountScreen(root, { deskUrl = '../' } = {}) {
 	const frame = () => (desk() ?? { frame: alone.read }).frame();
 
 	const full = () => document.fullscreenElement ?? document.webkitFullscreenElement;
+	// the window may also have been made full screen by the system (the green button on a Mac, F11 on Windows), which the page is not told about
+	const bySystem = matchMedia('(display-mode: fullscreen)');
+	const fills = () => !!full() || bySystem.matches || (outerWidth >= window.screen.width - 2 && (outerHeight > window.screen.availHeight + 2 || innerHeight >= window.screen.height - 2));
 	async function goFull() {
 		try { await (document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }) ?? document.documentElement.webkitRequestFullscreen?.()); }
 		catch { desk()?.fullscreenRefused(); }
@@ -31,7 +34,7 @@ export function mountScreen(root, { deskUrl = '../' } = {}) {
 		clearTimeout(timer);
 		timer = setTimeout(() => box.classList.remove('awake'), ms);
 		if (!window.opener) hint.innerHTML = `This is the projector window. <a href="${deskUrl}">Open the controls</a> to run it.`;
-		else hint.textContent = full() ? '' : 'Drag this window to the projector, then double-click to fill the screen.';
+		else hint.textContent = fills() ? '' : 'Drag this window to the projector, then double-click to fill the screen.';
 	}
 	const onMessage = (e) => { if (e.origin === location.origin && e.data === 'eclipse:fullscreen') full() ? leaveFull() : goFull(); };
 	const onKey = (e) => {
@@ -39,35 +42,44 @@ export function mountScreen(root, { deskUrl = '../' } = {}) {
 		if (e.key === 'f') full() ? leaveFull() : goFull();
 		else desk()?.press(e.key);
 	};
+	const onKeyUp = (e) => desk()?.release(e.key);
+	const letGo = () => desk()?.release(' ');
 	const onDouble = () => (full() ? leaveFull() : goFull());
 	const onMove = () => show();
-	const onFull = () => { box.classList.remove('awake'); };
+	const onFull = () => { box.classList.remove('awake'); if (window.opener && fills()) hint.textContent = ''; };
+	const onResize = () => { if (window.opener && fills()) hint.textContent = ''; };
 	// keep the projector from going to sleep mid-set
 	const stayAwake = async () => { if (document.visibilityState === 'visible') try { lock = await navigator.wakeLock?.request('screen'); } catch { /* not supported or low battery */ } };
 
 	addEventListener('message', onMessage);
 	addEventListener('keydown', onKey);
+	addEventListener('keyup', onKeyUp);
+	addEventListener('blur', letGo);
 	addEventListener('pointermove', onMove);
 	box.addEventListener('dblclick', onDouble);
 	document.addEventListener('fullscreenchange', onFull);
+	bySystem.addEventListener('change', onFull);
+	addEventListener('resize', onResize);
 	document.addEventListener('visibilitychange', stayAwake);
 	stayAwake();
 	show(7000);
-	{
-		try { stage = createStage(root.querySelector('canvas'), { frame, settings }); }
-		catch (err) {
-			console.warn(err);
-			box.classList.add('awake', 'stuck');
-			hint.textContent = "The visualiser needs WebGL2. Turn on hardware acceleration in the browser's settings, then reload.";
-		}
+	try { stage = createStage(root.querySelector('canvas'), { frame, settings }); }
+	catch (err) {
+		console.warn(err);
+		box.classList.add('awake', 'stuck');
+		hint.textContent = "The visualiser needs WebGL2. Turn on hardware acceleration in the browser's settings, then reload.";
 	}
 	return () => {
 		stage?.stop();
 		lock?.release();
 		removeEventListener('message', onMessage);
 		removeEventListener('keydown', onKey);
+		removeEventListener('keyup', onKeyUp);
+		removeEventListener('blur', letGo);
 		removeEventListener('pointermove', onMove);
 		document.removeEventListener('fullscreenchange', onFull);
+		bySystem.removeEventListener('change', onFull);
+		removeEventListener('resize', onResize);
 		document.removeEventListener('visibilitychange', stayAwake);
 		root.replaceChildren();
 	};

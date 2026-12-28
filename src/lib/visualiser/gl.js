@@ -108,5 +108,35 @@ export function createGl(canvas) {
 			free() { gl.deleteFramebuffer(fb); tex.forEach((t) => gl.deleteTexture(t)); if (rb) gl.deleteRenderbuffer(rb); }
 		};
 	}
-	return { gl, float, half, program, texture, picture, target, quad: () => gl.drawArrays(gl.TRIANGLES, 0, 3) };
+	let release;
+	/** Four samples a pixel where the GPU can, for drawing 3D shapes with smooth edges: bind, draw squeezed colours, then resolve into a target. */
+	function smooth(w, h) {
+		const format = half ? gl.RGBA16F : gl.RGBA8, samples = Math.min(4, gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES)?.[0] ?? 0);
+		const flat = target(w, h, 'color', { filter: gl.NEAREST }), fb = gl.createFramebuffer();
+		const parts = [[format, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]].map(([f, at]) => {
+			const rb = gl.createRenderbuffer();
+			gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+			gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, f, w, h);
+			gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+			gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, rb);
+			return rb;
+		});
+		release ??= program(QUAD, `#version 300 es
+precision highp float; uniform sampler2D uT; out vec4 o;
+void main(){ vec4 c = texelFetch(uT, ivec2(gl_FragCoord.xy), 0); o = vec4(c.rgb / max(1. - max(c.r, max(c.g, c.b)), .02), c.a); }`);
+		return {
+			w, h,
+			free() { flat.free(); gl.deleteFramebuffer(fb); parts.forEach((rb) => gl.deleteRenderbuffer(rb)); },
+			bind() { gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, w, h); },
+			resolve(to) {
+				gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb);
+				gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, flat.fb);
+				gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+				to.bind();
+				release.use({ uT: flat.tex });
+				gl.drawArrays(gl.TRIANGLES, 0, 3);
+			}
+		};
+	}
+	return { gl, float, half, program, texture, picture, target, smooth, quad: () => gl.drawArrays(gl.TRIANGLES, 0, 3) };
 }
