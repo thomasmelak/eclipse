@@ -164,7 +164,10 @@ export function mandelbrot(G) {
 		}
 	});
 	const orbit = G.texture(LONGEST, PLACES.length, gl.RG32F, gl.RG, gl.FLOAT, path, { filter: gl.NEAREST });
-	const budget = G.slow ? 16000 : G.small ? 30000 : 120000; // points a frame, so a fast fall costs sharpness for a moment and never speed
+	// How much work a frame may take, in steps. A fast fall then costs sharpness for a moment and never speed
+	const budget = G.slow ? 1.5e6 : G.small ? 2.5e6 : 1e7;
+	/** About how many steps a point takes at this depth. Close to a body it is many times more than at the start of a stage. */
+	const steps = (depth) => { const s = stageAt(depth); return 10 + 7 * PLACES[s.place][0] * (depth - s.start) / (s.end - s.start); };
 	let levels = [], wide = 0, reach = 0;
 
 	/** As many points round as there are pixels round the picture, a little inside its edge. */
@@ -230,15 +233,20 @@ export function mandelbrot(G) {
 				// rings that have been left behind are kept until they are off the screen, for when a finer level is late
 				room(l, Math.ceil(Math.log(Math.max(reach, one) / inner) * l.per) + 8);
 				if (b <= l.lo || a >= l.hi) l.lo = l.hi = a;
-				const some = (n) => { n = Math.min(n, Math.max(k >= ROUGH ? n : 0, Math.floor(left / l.across))); left -= n * l.across; return n; };
+				const some = (n, row) => {
+					const each = l.across * steps(row / l.per);
+					n = Math.min(n, Math.max(k >= ROUGH ? n : 0, Math.floor(left / each)));
+					left -= n * each;
+					return n;
+				};
 				if (b > l.hi) {
-					const n = some(b - l.hi);
+					const n = some(b - l.hi, l.hi);
 					work(k, l.hi, l.hi + n);
 					l.hi += n;
 					l.lo = Math.max(l.lo, l.hi - l.kept.h);
 				}
 				if (a < l.lo) {
-					const n = some(l.lo - a);
+					const n = some(l.lo - a, l.lo);
 					work(k, l.lo - n, l.lo);
 					l.lo -= n;
 					l.hi = Math.min(l.hi, l.lo + l.kept.h);
