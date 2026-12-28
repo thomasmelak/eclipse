@@ -273,7 +273,7 @@ body[data-view='home'] .labels { opacity: clamp(0, calc((var(--p, 0) - .012) * 4
 .theme-toggle { margin-right: 8px; padding: 11px 16px; color: var(--bone); font: 400 12px var(--display); letter-spacing: .08em; cursor: pointer; }
 .sound-toggle { margin-right: 6px; }
 .world { transition: filter .6s ease; }
-:root[data-theme='light'] { --ink: #ece6d9; --bone: #141412; --ink-rgb: 236,230,217; --bone-rgb: 20,20,18; --mute: #5e584d; --magenta: #8a6424; --lime: #8a6424; --night: #e4ddcf; color-scheme: light; }
+:root[data-theme='light'] { --ink: #ece6d9; --bone: #141412; --ink-rgb: 236,230,217; --bone-rgb: 20,20,18; --mute: #5e584d; --magenta: #79571d; --lime: #79571d; --night: #e4ddcf; color-scheme: light; }
 :root[data-theme='light'] body::after { opacity: .05; }
 :root[data-theme='light'] .field input, :root[data-theme='light'] .field select { background: #fffdf8; }
 @media (max-width: 760px) { .theme-toggle { padding: 9px 12px; font-size: 11px; margin-right: 6px; } nav.pill { max-width: calc(100vw - 290px); } .logo { letter-spacing: .18em; padding: 11px 13px; } }

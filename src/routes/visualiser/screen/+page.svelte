@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import '#lib/visualiser/visualiser.css';
-	import { FONT_HREF } from '#lib/visualiser/fonts.js';
 
 	let root: HTMLDivElement;
 	onMount(() => {
@@ -17,6 +16,6 @@
 	});
 </script>
 
-<svelte:head><title>Eclipse visualiser, projector</title><link rel="stylesheet" href={FONT_HREF} /></svelte:head>
+<svelte:head><title>Eclipse visualiser, projector</title><meta name="description" content="The projector window of the Eclipse visualiser. Open the controls on another screen to run it." /></svelte:head>
 
 <div bind:this={root}></div>

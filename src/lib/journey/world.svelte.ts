@@ -1,12 +1,15 @@
-import * as journeyModule from './journey.js';
 import * as soundModule from './sound.js';
 
 // the 3D and audio modules are plain JS; give them the small typed surface we use
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const createJourney = (journeyModule as any).createJourney as (canvas: HTMLCanvasElement, opts: object) => Journey;
 const createTechno = (soundModule as any).createTechno as () => Techno;
-const ROAD_LENGTH = (journeyModule as any).ROAD_LENGTH as number;
-const roadY = (journeyModule as any).roadY as (x: number) => number;
+// the 3D road is by far the heaviest part of the site, so it is only fetched once the page is on screen
+const loadJourney = () =>
+	import('./journey.js') as Promise<any> as Promise<{
+		createJourney(canvas: HTMLCanvasElement, opts: object): Promise<Journey>;
+		ROAD_LENGTH: number;
+		roadY(x: number): number;
+	}>;
 
 interface Journey {
 	label(html: string, x: number, y: number, z: number): void;
@@ -37,22 +40,39 @@ class World {
 	askSound = $state(false);
 	theme = $state<'dark' | 'light'>('dark');
 	level = 0;
+	private progress = 0;
+	private end = 0;
+	private paused = false;
 
 	mount(canvas: HTMLCanvasElement, labels: HTMLElement, stops: { id: string; name: string; at: number; tag?: string }[]) {
 		this.theme = (localStorage.getItem(THEME_KEY) as 'dark' | 'light') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
-		document.documentElement.dataset.theme = this.theme;
-		try {
-			this.journey = createJourney(canvas, { labels, vanUrl: '/camper-van.glb', beat: () => (this.soundOn ? this.techno?.beatPhase() : null), bands: () => (this.soundOn ? this.techno?.bands() : null) });
-			for (const s of stops) {
-				const x = s.at * ROAD_LENGTH + (s.id === 'addis' ? 6 : 0);
-				const name = s.id === 'addis' ? 'Atmosphere' : s.name;
-				const tag = s.tag ?? (s.id === 'addis' ? 'Pickup, Bole' : '');
-				this.journey.label(`<b>${name}</b>${tag ? `<span>${tag}</span>` : ''}`, x, roadY(x) + 7.5, -7);
+		this.paintPage();
+		const left = new AbortController();
+		const build = async () => {
+			try {
+				const { createJourney, ROAD_LENGTH, roadY } = await loadJourney();
+				left.signal.throwIfAborted();
+				const road = await createJourney(canvas, { labels, vanUrl: '/camper-van.glb', signal: left.signal, beat: () => (this.soundOn ? this.techno?.beatPhase() : null), bands: () => (this.soundOn ? this.techno?.bands() : null) });
+				for (const s of stops) {
+					const x = s.at * ROAD_LENGTH + (s.id === 'addis' ? 6 : 0);
+					const name = s.id === 'addis' ? 'Atmosphere' : s.name;
+					const tag = s.tag ?? (s.id === 'addis' ? 'Pickup, Bole' : '');
+					road.label(`<b>${name}</b>${tag ? `<span>${tag}</span>` : ''}`, x, roadY(x) + 7.5, -7);
+				}
+				this.journey = road;
+				// catch up with whatever happened while it was being built
+				road.setTheme(this.theme);
+				road.setPaused(this.paused || document.hidden);
+				this.focus(this.progress, this.end);
+			} catch (err) {
+				if (left.signal.aborted) return;
+				console.warn('3D did not start', err);
+				document.body.classList.add('no-webgl');
 			}
-			this.journey.setTheme(this.theme);
-		} catch {
-			document.body.classList.add('no-webgl');
-		}
+		};
+		const whenIdle = () => ('requestIdleCallback' in window ? requestIdleCallback(build, { timeout: 2000 }) : setTimeout(build, 200));
+		if (document.readyState === 'complete') whenIdle();
+		else addEventListener('load', whenIdle, { once: true, signal: left.signal });
 		const saved = localStorage.getItem(SOUND_KEY);
 		this.askSound = !saved;
 		if (saved === 'on') {
@@ -70,7 +90,7 @@ class World {
 				this.journey?.setPaused(true);
 				if (this.soundOn) this.techno?.stop();
 			} else {
-				if (!document.body.classList.contains('menu-open')) this.journey?.setPaused(false);
+				this.journey?.setPaused(this.paused);
 				if (this.soundOn) {
 					this.techno?.setLevel(this.level);
 					this.techno?.start();
@@ -79,16 +99,24 @@ class World {
 		};
 		document.addEventListener('visibilitychange', onVisibility);
 		// iOS only hands out phone tilt after asking, from a tap
-		const askMotion = () => this.journey?.enableMotion();
-		addEventListener('touchend', askMotion, { once: true });
+		const askMotion = () => {
+			if (!this.journey) return;
+			this.journey.enableMotion();
+			removeEventListener('touchend', askMotion);
+		};
+		addEventListener('touchend', askMotion);
 		return () => {
 			document.removeEventListener('visibilitychange', onVisibility);
 			removeEventListener('touchend', askMotion);
+			left.abort();
 			this.journey?.dispose();
+			this.journey = null;
 		};
 	}
 
 	focus(progress: number, end = 0) {
+		this.progress = progress;
+		this.end = end;
 		this.journey?.setProgress(progress);
 		this.journey?.setEnd(end);
 		this.setLevel(progress);
@@ -125,12 +153,19 @@ class World {
 
 	/** Stop drawing the 3D while something covers the whole screen. */
 	pause(v: boolean) {
+		this.paused = v;
 		this.journey?.setPaused(v);
+	}
+
+	/** Colours the page, and the browser's own bar around it on a phone. */
+	private paintPage() {
+		document.documentElement.dataset.theme = this.theme;
+		document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content = this.theme === 'light' ? '#ece6d9' : '#0b0b0a';
 	}
 
 	toggleTheme() {
 		this.theme = this.theme === 'light' ? 'dark' : 'light';
-		document.documentElement.dataset.theme = this.theme;
+		this.paintPage();
 		localStorage.setItem(THEME_KEY, this.theme);
 		// fade the world out, swap its palette, fade it back in
 		const canvas = document.querySelector('.world');

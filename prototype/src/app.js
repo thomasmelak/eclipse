@@ -1,31 +1,42 @@
 import * as S from './store.js';
-import { createJourney, ROAD_LENGTH, roadY } from './journey.js';
 import vanUrl from './camper-van.glb';
 import { createTechno } from './sound.js';
 import * as C from './content.js';
 
 const app = document.getElementById('app');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-let stage = null;
 const worldCanvas = document.querySelector('.world');
 const labelLayer = document.querySelector('.labels');
 let world = null;
-try {
-	world = createJourney(worldCanvas, { labels: labelLayer, vanUrl, vanFallbackUrl: VAN_FALLBACK, beat: () => (soundOn ? techno?.beatPhase() : null), bands: () => (soundOn ? techno?.bands() : null) });
-	world.setTheme(localStorage.getItem('eclipse-theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
-	S.STOPS.forEach((s) => {
-		const x = s.at * ROAD_LENGTH + (s.id === 'addis' ? 6 : 0);
-		world.label(`<b>${s.id === 'addis' ? 'Atmosphere' : s.name}</b>${s.tag ? `<span>${s.tag}</span>` : s.id === 'addis' ? '<span>Pickup, Bole</span>' : ''}`, x, roadY(x) + 7.5, -7);
-	});
-} catch (err) {
-	console.warn('3D did not start', err);
-	document.body.classList.add('no-webgl');
+/** The 3D road is most of the code and most of the work, so the page comes first and the road follows. */
+async function startWorld() {
+	try {
+		const { createJourney, ROAD_LENGTH, roadY } = await import('./journey.js');
+		const road = await createJourney(worldCanvas, { labels: labelLayer, vanUrl, vanFallbackUrl: VAN_FALLBACK, beat: () => (soundOn ? techno?.beatPhase() : null), bands: () => (soundOn ? techno?.bands() : null) });
+		S.STOPS.forEach((s) => {
+			const x = s.at * ROAD_LENGTH + (s.id === 'addis' ? 6 : 0);
+			road.label(`<b>${s.id === 'addis' ? 'Atmosphere' : s.name}</b>${s.tag ? `<span>${s.tag}</span>` : s.id === 'addis' ? '<span>Pickup, Bole</span>' : ''}`, x, roadY(x) + 7.5, -7);
+		});
+		world = road;
+		// catch up with whatever happened while it was being built
+		world.setTheme(document.documentElement.dataset.theme);
+		world.setPaused(document.hidden || document.body.classList.contains('menu-open'));
+		aimWorld();
+	} catch (err) {
+		console.warn('3D did not start', err);
+		document.body.classList.add('no-webgl');
+	}
 }
 let journeyEl = null;
 // ---------------------------------------------------------------- sound
 const THEME_KEY = 'eclipse-theme';
-function setTheme(t) {
+/** Colours the page, and the browser's own bar around it on a phone. */
+function paintTheme(t) {
 	document.documentElement.dataset.theme = t;
+	document.querySelector('meta[name="theme-color"]').content = t === 'light' ? '#ece6d9' : '#0b0b0a';
+}
+function setTheme(t) {
+	paintTheme(t);
 	localStorage.setItem(THEME_KEY, t);
 	// fade the world out, swap its palette, fade it back in
 	const canvas = document.querySelector('.world');
@@ -38,7 +49,7 @@ function setTheme(t) {
 	} else world?.setTheme(t);
 	document.querySelectorAll('[data-action="theme"]').forEach((b) => (b.textContent = t === 'light' ? 'Night' : 'Day'));
 }
-document.documentElement.dataset.theme = localStorage.getItem(THEME_KEY) || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+paintTheme(localStorage.getItem(THEME_KEY) || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
 const SOUND_KEY = 'eclipse-sound';
 let techno = null;
 let soundOn = false;
@@ -68,7 +79,8 @@ function stopSound() {
 	setLevel(level);
 	syncSoundUi();
 }
-addEventListener('touchend', () => world?.enableMotion(), { once: true });
+const askMotion = () => { if (world) { removeEventListener('touchend', askMotion); world.enableMotion(); } };
+addEventListener('touchend', askMotion);
 // leave the tab and everything stops: no drawing, no sound. Come back and it picks up where it was.
 document.addEventListener('visibilitychange', () => {
 	if (document.hidden) {
@@ -812,13 +824,17 @@ function render({ keepUi = false } = {}) {
 	view.mount?.(app);
 	if (sameView) scrollTo(0, y);
 	else scrollTo(0, 0);
-	if (view.focus) {
-		world?.setProgress(view.focus());
-		world?.setEnd(0);
-		setLevel(view.focus());
-	} else onScroll();
-	syncSoundUi();
 	current = view;
+	aimWorld();
+	syncSoundUi();
+}
+/** Take the camera to where this page is on the road. */
+function aimWorld() {
+	if (!current?.focus) return onScroll();
+	const p = current.focus();
+	world?.setProgress(p);
+	world?.setEnd(0);
+	setLevel(p);
 }
 addEventListener('hashchange', () => {
 	flash = null;
@@ -1060,6 +1076,11 @@ app.addEventListener('change', (e) => {
 });
 
 render();
+{
+	const whenIdle = () => ('requestIdleCallback' in window ? requestIdleCallback(startWorld, { timeout: 2000 }) : setTimeout(startWorld, 200));
+	if (document.readyState === 'complete') whenIdle();
+	else addEventListener('load', whenIdle, { once: true });
+}
 
 app.addEventListener('toggle', (e) => {
 	const d = e.target;

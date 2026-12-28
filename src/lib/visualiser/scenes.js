@@ -2,7 +2,7 @@
 // Four scenes, all about the same place: an eclipse, a lake in the Rift, and the camp beside it.
 import { COMMON } from './common.glsl.js';
 import { QUAD } from './gl.js';
-import { drawShore, acacia, rng } from './nature.js';
+import { paintShore, acacia, rng } from './nature.js';
 import { VAN_POINTS } from './van-points.js';
 import { wordPoints } from './word.js';
 
@@ -159,7 +159,7 @@ void main(){
 	o = vec4(squeeze(col), clamp(w.x + w.y * .75, 0., 1.)) * mix(.35, 1., mist);
 }`;
 const RIFT_VERT = COMMON.replace('in vec2 vUv;\nout vec4 o;', '') + `
-in vec2 aGrid;
+layout(location = 0) in vec2 aGrid;
 uniform float uScroll;
 out vec3 vW; out float vHeat; out float vFar;
 const float LEN = 46., ROUND = 4096.; // how far the flight goes before it meets its own beginning
@@ -267,9 +267,8 @@ function rift(G) {
 	}
 	gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
 	gl.bufferData(gl.ARRAY_BUFFER, pts, gl.STATIC_DRAW);
-	const loc = gl.getAttribLocation(land.p, 'aGrid');
-	gl.enableVertexAttribArray(loc);
-	gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+	gl.enableVertexAttribArray(0);
+	gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 	gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
 	gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
 	gl.bindVertexArray(G.vao);
@@ -637,8 +636,9 @@ function weave(G) {
 	});
 }
 
+// paint, where a scene has it, is work to do in pieces beforehand; make gets what comes out of it
 export const SCENES = [
-	{ id: 'totality', name: 'Totality', line: 'The eclipse over the lake, from camp', make(G) { const shore = G.picture(drawShore(G.small ? 1024 : 2048)); return painted(G, TOTALITY, () => ({ uShore: shore })); } },
+	{ id: 'totality', name: 'Totality', line: 'The eclipse over the lake, from camp', paint: (G) => paintShore(G.small ? 1024 : 2048), make(G, canvas) { const shore = G.picture(canvas); return painted(G, TOTALITY, () => ({ uShore: shore })); } },
 	{ id: 'rift', name: 'Rift', line: 'Flying down the valley, hills made of sound', make: rift },
 	{ id: 'weave', name: 'Weave', line: 'Tibeb cloth, every ring stepping to its own sound', make: weave },
 	{ id: 'embers', name: 'Embers', line: 'Sparks that build the van, the acacia, the sun', needs: 'float', make: embers }

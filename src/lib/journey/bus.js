@@ -41,7 +41,7 @@ export function createBus({
 	});
 	const tireMat = new THREE.MeshStandardMaterial({ color: '#1a1a1a', roughness: 0.92 });
 	const whitewall = new THREE.MeshStandardMaterial({ color: '#f4f1ea', roughness: 0.6 });
-	const lens = new THREE.MeshPhysicalMaterial({ color: '#fff8e0', emissive: '#ffe9a8', emissiveIntensity: 0.25, roughness: 0.05, transmission: 0.2, clearcoat: 1 });
+	const lens = new THREE.MeshPhysicalMaterial({ color: '#fff8e0', emissive: '#ffe9a8', emissiveIntensity: 0.25, roughness: 0.05, clearcoat: 1 });
 	const amber = new THREE.MeshPhysicalMaterial({ color: '#ff9a1a', emissive: '#ff7a00', emissiveIntensity: 0.15, roughness: 0.1, clearcoat: 1 });
 	const red = new THREE.MeshPhysicalMaterial({ color: '#b3121b', emissive: '#7a0000', emissiveIntensity: 0.2, roughness: 0.1, clearcoat: 1 });
 	const dark = new THREE.MeshStandardMaterial({ color: '#0a0a0a', roughness: 1 });

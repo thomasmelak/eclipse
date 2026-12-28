@@ -2,16 +2,20 @@
 // The controls: listens to the room, picks what is on screen, and opens the projector window.
 // The projector window reads window.eclipseDesk directly, so both screens share one set of ears and one set of settings.
 import { createListener } from './listener.js';
-import { createPretend } from './pretend.js';
-import { createRenderer, DEFAULTS } from './renderer.js';
+import { DEFAULTS } from './renderer.js';
 import { createStage } from './stage.js';
 import { PALETTES } from './palettes.js';
 import { readLogo, MAX_LOGOS, INKS } from './logos.js';
 import { MAX_TEXTS, TEXT_INKS, forgetShapes } from './texts.js';
 import { mountFontPicker } from './font-picker.js';
 import { mountHandles } from './handles.js';
+import totality from './stills/totality.webp';
+import rift from './stills/rift.webp';
+import weave from './stills/weave.webp';
+import embers from './stills/embers.webp';
 
 const STORE = 'eclipse-visualiser', LOGO_STORE = 'eclipse-visualiser-logos', FONT_STORE = 'eclipse-visualiser-fonts';
+const STILLS = { totality, rift, weave, embers }; // drawn by prototype/tools/scene-stills.mjs
 const FADERS = [
 	['intensity', 'Reaction', 0.2, 2, 'How hard the picture reacts to the music'],
 	['motion', 'Movement', 0.2, 2.2, 'How fast everything drifts between beats'],
@@ -49,7 +53,7 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 	}
 	const ears = createListener();
 	ears.sensitivity = saved.sensitivity ?? 1;
-	let device = saved.device ?? '', screen = null, gone = false;
+	let device = saved.device ?? '', screen = null;
 	const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ settings: { ...settings, logos: undefined, fonts: undefined }, shown: settings.logos.map((l) => l.id), plan: { ...plan, logos: undefined, shown: plan.logos.map((l) => l.id) }, device, sensitivity: ears.sensitivity })); } catch { /* private window */ } };
 
 	root.innerHTML = `
@@ -153,31 +157,16 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 		fullscreenRefused() { status('Double-click the projector window to fill the screen.'); }
 	});
 
-	// ---------------------------------------------------------------- preview and thumbnails
+	// ---------------------------------------------------------------- preview
 	let stage = null;
-	async function startPreview() {
-		try {
-			stage = createStage($('.vd-view canvas'), { frame, settings: () => plan, small: true, fps: 30 });
-		} catch (err) {
-			console.warn(err);
-			$('.sorry').hidden = false;
-			return;
-		}
+	function startPreview() {
+		const sorry = (err) => { console.warn(err); $('.sorry').hidden = false; };
+		try { stage = createStage($('.vd-view canvas'), { frame, settings: () => plan, small: true, fps: 30 }); }
+		catch (err) { return sorry(err); }
+		stage.ready.catch(sorry);
 		scenes = stage.renderer.scenes;
-		$('.vd-scenes').innerHTML = scenes.map((s, i) => `<button data-scene="${s.id}" title="${s.line}"><img alt=""><span><kbd>${i + 1}</kbd>${s.name}</span></button>`).join('');
+		$('.vd-scenes').innerHTML = scenes.map((s, i) => `<button data-scene="${s.id}" title="${s.line}"><img alt="" width="256" height="144" src="${STILLS[s.id]}"><span><kbd>${i + 1}</kbd>${s.name}</span></button>`).join('');
 		sync();
-		const c = document.createElement('canvas'), R = createRenderer(c, { small: true });
-		R.size(256, 144);
-		for (const s of scenes) {
-			await new Promise((r) => setTimeout(r, 60));
-			if (gone) break;
-			const p = createPretend({ arrange: false });
-			p.skip(s.id === 'embers' ? 11 : 9.25);
-			const look = { ...DEFAULTS, scene: s.id };
-			for (let i = 0; i < (s.needs ? 40 : 3); i++) R.render(p.step(1 / 60), look, i ? 1 / 60 : 2);
-			$(`[data-scene="${s.id}"] img`).src = c.toDataURL('image/jpeg', 0.85);
-		}
-		R.dispose();
 	}
 
 	// ---------------------------------------------------------------- sound
@@ -454,9 +443,7 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 	const meter = $('.vd-meter'), moon = $('.vd-moon'), bpm = $('.vd-tempo output'), sure = $('.vd-tempo small');
 	const fit = (c) => { const r = c.getBoundingClientRect(), d = devicePixelRatio || 1, w = Math.round(r.width * d), h = Math.round(r.height * d); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } return [c.getContext('2d'), w, h, d]; };
 	let raf = 0, tick = 0, wasOpen = false, silent = 0, shaped = '';
-	function draw() {
-		raf = requestAnimationFrame(draw);
-		const f = frame();
+	function drawMeters(f) {
 		{
 			const [g, w, h, d] = fit(meter);
 			g.clearRect(0, 0, w, h);
@@ -488,7 +475,13 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 			g.arc(w / 2 - r * 0.78 * f.open, h / 2 + r * 0.94 * f.open, r, 0, 7);
 			g.fill();
 		}
-		if (++tick % 12) return;
+	}
+	function draw() {
+		raf = requestAnimationFrame(draw);
+		const f = frame();
+		tick++;
+		if (f.play || f.kick > 0.002 || tick % 12 === 1) drawMeters(f); // with no music there is little to see
+		if (tick % 12) return;
 		bpm.textContent = Math.round(f.bpm);
 		sure.textContent = !f.live || f.quiet ? '' : f.play < 0.05 ? 'No music' : f.drop > 0.35 ? 'Drop' : f.rise ? 'Riser' : f.brk > 0.3 ? 'Breakdown' : f.locked ? 'Locked to the kick' : 'Finding the beat';
 		silent = ears.mode === 'mic' && f.quiet ? silent + 1 : 0;
@@ -507,7 +500,6 @@ export function mountDesk(root, { screenUrl = './screen/', homeUrl = '../' } = {
 	sync();
 	startPreview();
 	return () => {
-		gone = true;
 		cancelAnimationFrame(raf);
 		removeEventListener('keydown', onKey);
 		removeEventListener('keyup', onKeyUp);

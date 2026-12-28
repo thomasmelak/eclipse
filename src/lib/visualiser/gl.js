@@ -10,6 +10,9 @@ export function createGl(canvas) {
 	const float = !!gl.getExtension('EXT_color_buffer_float');
 	const half = float || !!gl.getExtension('EXT_color_buffer_half_float');
 	gl.getExtension('OES_texture_float_linear');
+	const parallel = gl.getExtension('KHR_parallel_shader_compile'), card = gl.getExtension('WEBGL_debug_renderer_info');
+	// no graphics card: the processor draws every picture itself
+	const slow = !!card && /swiftshader|llvmpipe|software|basic render/i.test(gl.getParameter(card.UNMASKED_RENDERER_WEBGL));
 	const vao = gl.createVertexArray();
 	gl.bindVertexArray(vao);
 
@@ -19,25 +22,61 @@ export function createGl(canvas) {
 		gl.compileShader(s);
 		return s;
 	}
+	let building = [];
+	const until = async (done) => { while (!gl.isContextLost() && !done()) await new Promise((r) => setTimeout(r, 12)); };
+	/** Wait for the graphics side to finish what it was given. */
+	async function caughtUp() {
+		const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+		gl.flush();
+		await until(() => gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.SIGNALED);
+		gl.deleteSync(fence);
+	}
+	let trial;
+	/** Shaders are built in the background. This waits for the ones asked for so far, without holding the page up. */
+	async function built() {
+		const mine = building;
+		building = [];
+		if (parallel) await until(() => mine.every(({ p }) => gl.getProgramParameter(p, parallel.COMPLETION_STATUS_KHR)));
+		else await caughtUp();
+		if (gl.isContextLost()) return;
+		// some of the work is only done the first time a shader draws, so let the big ones do that now, out of sight
+		trial ??= target(2, 2);
+		trial.bind();
+		gl.bindVertexArray(vao);
+		gl.activeTexture(gl.TEXTURE0);
+		gl.bindTexture(gl.TEXTURE_2D, null);
+		for (const { p, open, full } of mine) {
+			open();
+			if (!full) continue;
+			gl.useProgram(p);
+			gl.drawArrays(gl.TRIANGLES, 0, 3);
+		}
+		await caughtUp();
+	}
 	function program(vs, fs) {
 		const p = gl.createProgram(), a = shader(gl.VERTEX_SHADER, vs), b = shader(gl.FRAGMENT_SHADER, fs);
 		gl.attachShader(p, a);
 		gl.attachShader(p, b);
 		gl.linkProgram(p);
-		if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getShaderInfoLog(a) || gl.getShaderInfoLog(b) || gl.getProgramInfoLog(p));
-		const at = {};
-		const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
 		const units = {};
-		let unit = 0;
-		for (let i = 0; i < n; i++) {
-			const u = gl.getActiveUniform(p, i), name = u.name.replace('[0]', '');
-			at[name] = [gl.getUniformLocation(p, u.name), u.type, u.size];
-			if (u.type === gl.SAMPLER_2D) units[name] = unit++;
+		let at = null;
+		/** Look up what the shader takes. The browser stops here until the shader is built. */
+		function open() {
+			if (at) return;
+			if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getShaderInfoLog(a) || gl.getShaderInfoLog(b) || gl.getProgramInfoLog(p));
+			at = {};
+			let unit = 0;
+			for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) {
+				const u = gl.getActiveUniform(p, i), name = u.name.replace('[0]', '');
+				at[name] = [gl.getUniformLocation(p, u.name), u.type, u.size];
+				if (u.type === gl.SAMPLER_2D) units[name] = unit++;
+			}
 		}
+		building.push({ p, open, full: vs === QUAD });
 		return {
-			p,
 			/** Bind and set uniforms from plain values: numbers, arrays, textures. Names the shader does not use are skipped. */
 			use(...sets) {
+				open();
 				gl.useProgram(p);
 				for (const set of sets) {
 					for (const k in set) {
@@ -138,5 +177,5 @@ void main(){ vec4 c = texelFetch(uT, ivec2(gl_FragCoord.xy), 0); o = vec4(c.rgb 
 			}
 		};
 	}
-	return { gl, float, half, program, texture, picture, target, smooth, quad: () => gl.drawArrays(gl.TRIANGLES, 0, 3) };
+	return { gl, float, half, slow, program, built, texture, picture, target, smooth, quad: () => gl.drawArrays(gl.TRIANGLES, 0, 3) };
 }

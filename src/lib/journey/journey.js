@@ -48,6 +48,19 @@ function fbm(x, y, oct = 5) {
 	}
 	return s / n;
 }
+/** Rests every few milliseconds, so building the world never holds up a tap or a scroll. */
+const nextTurn = () => (globalThis.scheduler?.yield ? scheduler.yield() : new Promise((go) => { const c = new MessageChannel(); c.port1.onmessage = go; c.port2.postMessage(0); }));
+function pacer(signal, ms = 8) {
+	let since = performance.now();
+	return {
+		tired: () => performance.now() - since > ms,
+		async breathe() {
+			await nextTurn();
+			signal?.throwIfAborted();
+			since = performance.now();
+		}
+	};
+}
 const ss = THREE.MathUtils.smoothstep;
 const clamp = THREE.MathUtils.clamp;
 
@@ -81,8 +94,10 @@ function ellipse(l, x, z, grow = 1) {
 	return Math.sqrt(dx * dx + dz * dz);
 }
 function lakeMask(l, x, z) {
+	const away = ellipse(l, x, z);
+	if (away > 1.09) return 0; // further out than the shore ever wanders
 	const wob = (vnoise(x * 0.05, z * 0.05) - 0.5) * 0.18;
-	return 1 - ss(ellipse(l, x, z) + wob, 1 - l.edge, 1);
+	return 1 - ss(away + wob, 1 - l.edge, 1);
 }
 const CAMP = { x: 902, z: -5, r: 34 };
 
@@ -94,12 +109,13 @@ export function heightAt(x, z) {
 		let near = 0;
 		for (const l of LAKES) near = Math.max(near, 1 - ss(ellipse(l, x, z, 1.9), 0.9, 1.4));
 		const mount = 0.3 + 0.7 * ss(x, 40, 520); // the land opens up gradually toward the Rift
-		const ridged = 1 - Math.abs(2 * fbm(x * 0.011 + 3, z * 0.016, 5) - 1);
+		const ridged = t > 0 ? 1 - Math.abs(2 * fbm(x * 0.011 + 3, z * 0.016, 5) - 1) : 0;
 		const amp = (2.4 + 13 * ss(-z, 14, 90)) * mount * (1 - 0.8 * near);
-		const escarp = ss(-z, 95, 150) * (16 + 10 * fbm(x * 0.006, 1.3, 3)) * (0.35 + 0.65 * ss(x, 60, 420)) * (1 - near) // no walls of hill running down into the lakes
+		const wall = ss(-z, 95, 150) * (1 - near), shore = ss(-z, 325, 380) * ss(x, 700, 900);
+		const escarp = (wall && wall * (16 + 10 * fbm(x * 0.006, 1.3, 3)) * (0.35 + 0.65 * ss(x, 60, 420))) // no walls of hill running down into the lakes
 			// and the mountains on the far side of Langano, beyond the open water
-			+ ss(-z, 325, 380) * (14 + 12 * fbm(x * 0.01, 4.1, 3)) * ss(x, 700, 900);
-		h = r - 0.08 + t * (ridged * ridged * amp + escarp) + (1 - t) * (vnoise(x * 0.2, z * 0.3) - 0.5) * 0.25 * ss(-z, 4.5, 6);
+			+ (shore && shore * (14 + 12 * fbm(x * 0.01, 4.1, 3)));
+		h = r - 0.08 + t * (ridged * ridged * amp + escarp) + (t < 1 ? (1 - t) * (vnoise(x * 0.2, z * 0.3) - 0.5) * 0.25 * ss(-z, 4.5, 6) : 0);
 	} else {
 		const t = ss(z, 5.5, 22);
 		h = r - 0.08 - t * 2.2 + (fbm(x * 0.08, z * 0.12, 3) - 0.5) * 1.1 * ss(z, 6, 11);
@@ -395,19 +411,6 @@ function acaciaGeometry(random) {
 	return mergeGeometries([...wood.map(strip), ...crown.map(strip)]);
 }
 
-function shrubGeometry(random) {
-	const parts = [];
-	const n = 3 + Math.floor(random() * 4);
-	for (let i = 0; i < n; i++) {
-		const g = new THREE.IcosahedronGeometry(0.3 + random() * 0.35, 1);
-		g.scale(1, 0.6 + random() * 0.3, 1);
-		g.translate((random() - 0.5) * 1.1, 0.15 + random() * 0.25, (random() - 0.5) * 0.8);
-		parts.push(g.index ? g.toNonIndexed() : g);
-	}
-	parts.forEach((g) => { for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); });
-	return mergeGeometries(parts);
-}
-
 function ridgeTentGeometry() {
 	const len = 2.3, half = 0.9, hgt = 1.25;
 	const shape = new THREE.Shape();
@@ -578,16 +581,55 @@ function makeAddisSkyline(random, lights) {
 }
 
 // ------------------------------------------------------------ stage
-export function createJourney(canvas, { labels = null, pixelRatio = Math.min(devicePixelRatio, 2), beat = null, bands = null, vanUrl = null, vanFallbackUrl = null } = {}) {
+/** Resolves once the world is built and its first picture can be drawn. Aborting signal stops it at any point, also later. */
+export async function createJourney(canvas, { labels = null, pixelRatio = Math.min(devicePixelRatio, 2), beat = null, bands = null, vanUrl = null, vanFallbackUrl = null, signal = null } = {}) {
+	const { tired, breathe } = pacer(signal);
 	const themed = [];
 	const themeMat = (material, light) => (themed.push({ material, light, dark: material.color.clone() }), material);
-	const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-	renderer.setPixelRatio(pixelRatio);
+	// without a graphics card every picture is drawn by the processor and takes it a good while. Then the world is a
+	// picture that moves when you do, instead of an animation that never catches up.
+	const wants = { alpha: true, depth: true, stencil: false, antialias: true, powerPreference: 'high-performance' };
+	let context = canvas.getContext('webgl2', { ...wants, failIfMajorPerformanceCaveat: true }), calm = !context;
+	context ??= canvas.getContext('webgl2', { ...wants, antialias: false });
+	if (!context) throw new Error('WebGL2 is not available');
+	const card = context.getExtension('WEBGL_debug_renderer_info');
+	calm ||= !!card && /swiftshader|llvmpipe|software|basic render/i.test(context.getParameter(card.UNMASKED_RENDERER_WEBGL));
+	const renderer = new THREE.WebGLRenderer({ canvas, context });
+	// Shaders are built on the graphics side. Asking about one too early makes the whole page wait for it, so let that
+	// side catch up first.
+	const settled = async () => {
+		const fence = context.fenceSync(context.SYNC_GPU_COMMANDS_COMPLETE, 0);
+		context.flush();
+		while (fence && !context.isContextLost() && context.getSyncParameter(fence, context.SYNC_STATUS) !== context.SIGNALED) {
+			await new Promise((done) => setTimeout(done, 12));
+			signal?.throwIfAborted();
+		}
+		context.deleteSync(fence);
+	};
+	const compile = async (what, view, into) => {
+		if (context.getExtension('KHR_parallel_shader_compile')) await renderer.compileAsync(what, view, into);
+		else {
+			renderer.compile(what, view, into);
+			await settled();
+		}
+		signal?.throwIfAborted();
+	};
+	// Some of the work is only done the first time a thing is drawn, so do that out of sight as well. The target passes for
+	// a headset's, because those get the same shaders as the screen.
+	const rehearse = async () => {
+		const trial = new THREE.WebGLRenderTarget(4, 4, { colorSpace: THREE.SRGBColorSpace });
+		trial.isXRRenderTarget = true;
+		renderer.setRenderTarget(trial);
+		renderer.render(scene, cam);
+		renderer.setRenderTarget(null);
+		trial.dispose();
+		await settled();
+	};
+	let ratio = calm ? 0.75 : pixelRatio;
+	renderer.setPixelRatio(ratio);
 	renderer.toneMapping = THREE.ACESFilmicToneMapping;
 	renderer.toneMappingExposure = 1.0;
 	const scene = new THREE.Scene();
-	const pm = new THREE.PMREMGenerator(renderer);
-	scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
 	const cam = new THREE.PerspectiveCamera(28, 1, 0.1, 900);
 	const random = rng(7);
 
@@ -606,6 +648,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		geo.rotateX(-Math.PI / 2);
 		const pos = geo.attributes.position;
 		for (let i = 0; i < pos.count; i++) {
+			if (i % 256 === 0 && tired()) await breathe();
 			// bunch rows near the road for detail
 			const v = (pos.getZ(i) + (Z1 - Z0) / 2) / (Z1 - Z0); // 0 far .. 1 near
 			const k = v < 0.5 ? Math.pow(v * 2, 1.6) / 2 : 1 - Math.pow((1 - v) * 2, 1.0) / 2;
@@ -613,9 +656,11 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 			const x = pos.getX(i) + (xa + xb) / 2;
 			pos.setXYZ(i, x, heightAt(x, z), z);
 		}
+		await breathe();
 		geo.computeVertexNormals();
 		geo.deleteAttribute('uv');
 		scene.add(new THREE.Mesh(geo, land));
+		await breathe();
 	}
 	// past Langano: a coarse sheet of far land, mostly lake, with the mountains on the far shore
 	for (const [xa, xb, za, zb] of [[600, 1700, -470, -179], [L + 259, 1700, -180, 26]]) {
@@ -623,6 +668,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		geo.rotateX(-Math.PI / 2);
 		const pos = geo.attributes.position;
 		for (let i = 0; i < pos.count; i++) {
+			if (i % 256 === 0 && tired()) await breathe();
 			const x = pos.getX(i) + (xa + xb) / 2, z = pos.getZ(i) + (za + zb) / 2;
 			pos.setXYZ(i, x, heightAt(x, z), z);
 		}
@@ -640,6 +686,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		scene.add(w);
 	}
 
+	await breathe();
 	// road ribbon
 	{
 		const end = CAMP.x + 6;
@@ -662,6 +709,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		scene.add(new THREE.Mesh(g, roadMaterial()));
 	}
 
+	await breathe();
 	// power line along the far side of the road
 	{
 		const poleMat = contourMaterial({ density: 9, rim: 0.6, near: 50, far: 220 });
@@ -693,6 +741,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		scene.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(wirePts), themeMat(new THREE.LineBasicMaterial({ color: BONE, transparent: true, opacity: 0.35 }), INKL)));
 	}
 
+	await breathe();
 	// towns
 	const town = contourMaterial({ density: 4.5, rim: 0.45, near: 70, far: 280 });
 	const lights = [];
@@ -727,8 +776,10 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		scene.add(new THREE.Mesh(sky.geo, contourMaterial({ density: 1.6, index: 5, rim: 0.55, near: 220, far: 820 })));
 		scene.add(new THREE.Mesh(sky.star, contourMaterial({ density: 4, rim: 0.8, near: 220, far: 820, glow: 0.18 })));
 	}
+	await breathe();
 	cluster(228, 280, 26, { zMin: -14, zMax: -40, hMin: 2.4, hMax: 7 });
 	cluster(640, 690, 22, { zMin: -14, zMax: -28, hMin: 2.4, hMax: 6 });
+	await breathe();
 	// the pickup: Atmosphere, a low lounge with a canopy
 	scene.add(new THREE.Mesh(makeBuildingSet(random, [
 		{ x: 6, z: -11.5, w: 14, d: 7, h: 4.2, y: roadY(6) - 0.2 },
@@ -740,10 +791,15 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		scene.add(new THREE.Points(g, themeMat(new THREE.PointsMaterial({ color: GOLD, size: 0.22, sizeAttenuation: true, transparent: true, opacity: 0.9 }), OCHRE)));
 	}
 
+	await breathe();
 	// acacias: a handful of shapes, many instances
 	// the one bit of colour in the landscape: just a hint of sage on the acacias, by night and by day
 	const treeMat = contourMaterial({ density: 7, rim: 0.55, near: 50, far: 260, tint: '#b9c4a2', tintL: '#56604a' });
-	const variants = Array.from({ length: 7 }, () => acaciaGeometry(random));
+	const variants = [];
+	while (variants.length < 7) {
+		variants.push(acaciaGeometry(random));
+		await breathe();
+	}
 	const placements = variants.map(() => []);
 	const tryTree = (x, z, s) => {
 		if (LAKES.some((l) => lakeMask(l, x, z + 2) > 0.001)) return;
@@ -760,6 +816,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		const density = ss(x, 160, 640);
 		if (random() > density) continue;
 		const z = -10 - Math.pow(random(), 1.3) * 110;
+		if (tired()) await breathe();
 		tryTree(x, z, 0.85 + random() * 0.6);
 	}
 	// a grove around the camp
@@ -792,6 +849,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		if (list.length) scene.add(new THREE.Mesh(makeBuildingSet(random, list), town));
 	}
 
+	await breathe();
 	variants.forEach((g, i) => {
 		const list = placements[i];
 		if (!list.length) return;
@@ -801,30 +859,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		scene.add(im);
 	});
 
-	// roadside scrub in the foreground for parallax
-	if (false) {
-		const shrubMat = contourMaterial({ density: 10, rim: 0.5, near: 20, far: 160, line: 0.8 });
-		const shapes = Array.from({ length: 4 }, () => shrubGeometry(random));
-		const sets = shapes.map(() => []);
-		for (let i = 0; i < 900; i++) {
-			const x = -100 + random() * (L + 100);
-			const z = 5.8 + random() * 6;
-			if (x < 150 && random() < 0.7) continue;
-			const s = 0.6 + random() * 0.9;
-			sets[i % shapes.length].push(new THREE.Matrix4().compose(
-				new THREE.Vector3(x, heightAt(x, z) - 0.05, z),
-				new THREE.Quaternion().setFromEuler(new THREE.Euler(0, random() * 6, 0)),
-				new THREE.Vector3(s, s, s)
-			));
-		}
-		shapes.forEach((g, i) => {
-			const im = new THREE.InstancedMesh(g, shrubMat, sets[i].length);
-			sets[i].forEach((m, k) => im.setMatrixAt(k, m));
-			im.frustumCulled = false;
-			scene.add(im);
-		});
-	}
-
+	await breathe();
 	// the camp: ridge tents and bell tents on the bluff, lit from inside
 	{
 		const fabric = contourMaterial({ density: 9, rim: 0.7, near: 40, far: 220, glow: 0.05 });
@@ -856,6 +891,14 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		scene.add(warm);
 	}
 
+	await breathe();
+	const pm = new THREE.PMREMGenerator(renderer), room = new RoomEnvironment();
+	await compile(room, cam);
+	scene.environment = pm.fromScene(room, 0.04).texture;
+	pm.dispose();
+	room.dispose();
+	await settled();
+	await breathe();
 	// the bus
 	// the procedural van shows straight away; the accurate model replaces it once it has loaded
 	let bus = createBus({ lower: '#121212', upper: '#ece6d9', envIntensity: 0.55, rackLuggage: true });
@@ -863,27 +906,31 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 	// at night the bus is a party: coloured light inside, spilling onto the road
 	const party = createParty();
 	party.attach(bus);
-	// the detailed van is about 1 MB: wait until the page has loaded and the browser is idle, then swap it in
-	const whenIdle = (fn) => {
-		const go = () => ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 1200));
-		if (document.readyState === 'complete') go();
-		else addEventListener('load', go, { once: true });
-	};
-	if (vanUrl) whenIdle(() => {
+	// the detailed van is about 1 MB: it waits until the road is on screen and the browser has nothing better to do
+	const fetchVan = () => {
 		const look = { upper: '#ece6d9', lower: '#141414', rim: '#ece6d9', bumper: '#d9d3c6', roofRack: true, headlights: 0.8, envIntensity: 0.6, shadows: false };
 		// the compressed model needs a WebAssembly decoder; where a page blocks that, fall back to the plain copy
 		loadCamperVan(vanUrl, look)
 			.catch((err) => (vanFallbackUrl ? loadCamperVan(vanFallbackUrl, look) : Promise.reject(err)))
-			.then((van) => {
+			.then(async (van) => {
+				await compile(van, cam, scene);
+				van.position.copy(bus.position);
+				van.rotation.copy(bus.rotation);
+				scene.add(van);
+				const drawn = rehearse();
+				scene.remove(van); // it is not on the road until all of it is ready
+				await drawn;
 				van.position.copy(bus.position);
 				van.rotation.copy(bus.rotation);
 				scene.remove(bus);
 				bus = van;
 				scene.add(bus);
 				party.attach(bus);
+				stale = true;
 			})
-			.catch((err) => console.warn('van model did not load', err));
-	});
+			.catch((err) => signal?.aborted || console.warn('van model did not load', err));
+	};
+	await breathe();
 	const keyLight = new THREE.DirectionalLight('#f3eee4', 1.5);
 	keyLight.position.copy(KEY).multiplyScalar(30);
 	scene.add(keyLight, keyLight.target);
@@ -906,6 +953,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 
 	// ------------------------------------------------------------ motion
 	const state = { end: 0, endTarget: 0, time: 0, energy: 0, p: 0, target: 0, dist: 0, last: performance.now(), t0: performance.now(), mode: 'side', modeT: 0, modeTarget: 0, running: true, w: 1, h: 1 };
+	let stale = true; // something other than the scroll has changed the picture
 	const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 	// the cursor nudges the camera around the bus, just enough to show the world has depth
 	const tilt = { x: 0, y: 0, tx: 0, ty: 0 };
@@ -974,6 +1022,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
 		if (w === state.w && h === state.h) return;
 		state.w = w; state.h = h;
+		stale = true;
 		renderer.setSize(w, h, false);
 		cam.aspect = w / h;
 		// keep the bus a sensible size on tall phones
@@ -982,7 +1031,6 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 	}
 
 	function frame(now, snap = false) {
-		resize();
 		const dt = clamp((now - state.last) / 1000, 0, 0.05) || 0; // rAF and performance.now clocks can disagree; a negative step would blow up the easing
 		state.last = now;
 		const prev = state.p;
@@ -992,9 +1040,9 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		state.dist += moved;
 		const time = (now - state.t0) / 1000;
 		state.time = time;
-		state.end += (state.endTarget - state.end) * (1 - Math.exp(-dt * 3));
+		state.end = snap ? state.endTarget : state.end + (state.endTarget - state.end) * (1 - Math.exp(-dt * 3));
 		state.first ??= time;
-		SHARED.uReveal.value = Math.min(1, ss(time - state.first, 0.3, 5.5));
+		SHARED.uReveal.value = calm ? 1 : Math.min(1, ss(time - state.first, 0.3, 5.5));
 		SHARED.uEnergy.value = state.energy;
 		const phase = beat?.() ?? ((time * 124) / 60) % 1;
 		SHARED.uKick.value = Math.exp(-phase * 5.5);
@@ -1037,14 +1085,44 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		}
 	}
 
+	// How long a picture takes decides how many pixels it gets, and in the end whether there is time to animate at all.
+	let spent = 0, counted = 0;
+	function pace(gap) {
+		if (calm || gap > 500) return;
+		spent += gap;
+		if (++counted < 40) return;
+		const ms = spent / counted;
+		spent = counted = 0;
+		if (ms < 40) return;
+		if (ratio > 1) ratio = Math.max(1, ratio * 0.75);
+		else if (ms > 70) { ratio = 0.75; calm = stale = true; }
+		else return;
+		renderer.setPixelRatio(ratio);
+	}
 	let raf = 0;
 	let paused = false;
 	const loop = (now) => {
-		if (!paused) frame(now);
-		else state.last = now;
 		if (state.running) raf = requestAnimationFrame(loop);
+		if (paused) state.last = now;
+		else if (!calm) {
+			pace(now - state.last);
+			frame(now);
+		} else if (stale || state.p !== state.target || state.end !== state.endTarget) {
+			stale = false;
+			frame(now, true);
+		}
 	};
+	const sized = new ResizeObserver(resize);
+	sized.observe(canvas);
+	resize();
+	framing(0, camPos, camLook);
+	cam.position.copy(camPos);
+	cam.lookAt(camLook);
+	await compile(scene, cam);
+	await rehearse();
+	state.last = state.t0 = performance.now();
 	raf = requestAnimationFrame(loop);
+	if (vanUrl) ('requestIdleCallback' in window ? requestIdleCallback : setTimeout)(() => signal?.aborted || fetchVan());
 
 	return {
 		scene,
@@ -1053,6 +1131,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 			state.target = clamp(p, 0, 1);
 			if (immediate) {
 				state.p = state.target;
+				stale = true;
 			}
 		},
 		setEnd(e) {
@@ -1071,6 +1150,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 			const light = t === 'light';
 			SHARED.uLight.value = light ? 1 : 0;
 			for (const m of themed) m.material.color.copy(light ? m.light : m.dark);
+			stale = true;
 		},
 		setEnergy(v) {
 			state.energy = clamp(v, 0, 1);
@@ -1091,6 +1171,7 @@ export function createJourney(canvas, { labels = null, pixelRatio = Math.min(dev
 		dispose() {
 			state.running = false;
 			cancelAnimationFrame(raf);
+			sized.disconnect();
 			removeEventListener('pointermove', onPointer);
 			removeEventListener('deviceorientation', onTilt);
 			document.removeEventListener('mouseleave', onLeave);

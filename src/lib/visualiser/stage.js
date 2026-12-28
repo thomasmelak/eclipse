@@ -8,7 +8,7 @@ const MAX_W = 2560, MAX_SCREEN = 3840; // the scenes, and the last pass that lay
 export function createStage(canvas, { frame, settings, small = false, fps = 0, onscale } = {}) {
 	const R = createRenderer(canvas, { small }), logos = mountLogos(canvas);
 	const view = canvas.ownerDocument.defaultView; // a canvas in another window ticks with that window
-	let scale = 1, last = 0, raf = 0, slow = 0, counted = 0, running = true, warming = true, late = 0, early = 0, patience = 6;
+	let up = false, scale = R.slow ? 0.5 : 1, last = 0, raf = 0, slow = 0, counted = 0, running = true, warming = true, late = 0, early = 0, patience = 6;
 	let pace = 16.7, full = 0; // milliseconds a frame should take, and what it took at full resolution
 	const fit = () => {
 		const r = canvas.getBoundingClientRect();
@@ -16,21 +16,25 @@ export function createStage(canvas, { frame, settings, small = false, fps = 0, o
 		const w = Math.min(MAX_SCREEN, Math.round(r.width * dpr));
 		if (r.width > 1) R.size(w, Math.max(2, Math.round((w * r.height) / r.width)), Math.min(1, MAX_W / w) * scale);
 	};
-	R.warm().finally(() => { warming = false; counted = slow = 0; });
+	/** Resolves when the first picture can be drawn. The other scenes follow behind it. */
+	const ready = R.prepare(settings().scene).then(() => {
+		up = true;
+		R.warm().catch(console.warn).finally(() => { warming = false; counted = slow = 0; });
+	});
 	const watch = new view.ResizeObserver(fit);
 	watch.observe(canvas);
 	fit();
 	function loop(ms) {
 		raf = view.requestAnimationFrame(loop);
-		if (!running) return;
+		if (!running || !up) return;
 		const t = ms / 1000, gap = t - last;
 		if (fps && gap < 1 / fps - 0.004) return;
 		last = t;
-		const dt = Math.min(0.1, Math.max(0.001, gap));
-		const set = settings();
-		R.render(frame(dt), set, dt);
+		const set = settings(), f = frame(Math.min(0.1, Math.max(0.001, gap)));
+		// while music plays a late frame must not make it jump, but a change made in silence may take the time it took
+		const drawn = R.render(f, set, Math.min(f.play || gap > 2 ? 0.1 : 0.5, Math.max(0.001, gap)));
 		logos.sync(set);
-		if (small || warming || gap > 0.5) return;
+		if (small || warming || !drawn || gap > 0.5) return;
 		// Three seconds of missed frames in a row: draw fewer pixels. A stutter while scenes load or a window moves is not
 		// a reason to. When it has run smoothly for a while, try more pixels again, waiting longer each time that fails.
 		// Some projectors only show 30 pictures a second: if fewer pixels change nothing, that is its pace, so give them all back.
@@ -60,7 +64,7 @@ export function createStage(canvas, { frame, settings, small = false, fps = 0, o
 	}
 	raf = view.requestAnimationFrame(loop);
 	return {
-		renderer: R,
+		renderer: R, ready,
 		pause(v) { running = !v; },
 		stop() { view.cancelAnimationFrame(raf); watch.disconnect(); logos.remove(); R.dispose(); }
 	};
