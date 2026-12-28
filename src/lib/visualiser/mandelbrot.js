@@ -13,6 +13,7 @@ import { STRINGS } from './story.js';
 const LEVELS = 7; // the same rings at full, half, quarter resolution and so on, for where they are small on screen
 const ROUGH = 3; // this level reaches all the way out and is never behind, so there is a picture while the finer ones are worked out
 const PATHS = 8; // sets kept at the ready. Two are on screen at most
+const WORN = 1.6; // how far below a handover the lace of the set before can still be seen
 
 // One row is one ring. Each point holds: which contour it is on (as a cosine and sine, so that it blends), how close the
 // edge of the set is, and how much of it is inside. And for the strings: which one it is, counted in sixteens, and how
@@ -21,30 +22,35 @@ const RINGS = `#version 300 es
 precision highp float;
 precision highp sampler2D;
 uniform sampler2D uOrbit, uCoarse;
-uniform float uWide, uRow, uFar, uTurn; // points in a ring, the first ring here, its radius, and how it is turned
-uniform vec2 uShift, uBody; // from the known path to the centre of the dive, and the size of the copy
-uniform vec4 uKnown;
-uniform int uSet, uPeriod, uMost, uSamples;
+uniform float uWide, uRow, uSince; // points in a ring, the first ring here, and how far down it is since the last handover
+// this set, and the one it was a copy in: the radius of the first ring, how it is turned, which known path to follow and how
+// long that is, then from that path to the centre of the dive, and the size of the copy
+uniform vec4 uWay[2], uPlace[2], uKnown;
+uniform vec2 uMost;
+uniform int uSamples;
 layout(location = 0) out vec4 o;
 layout(location = 1) out vec4 oString;
 const float TURN = 6.28318530718;
 vec2 mul(vec2 a, vec2 b){ return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
 // well inside one of the two large bodies, which would otherwise take the most steps of all
 bool body(vec2 c){ float x = c.x - .25, q = x * x + c.y * c.y; return q * (q + x) < .25 * c.y * c.y || (c.x + 1.) * (c.x + 1.) + c.y * c.y < .0625; }
-void look(vec2 at, inout vec4 sum, inout vec4 along){
-	float turn = at.x / uWide * TURN + uTurn, far = uFar * exp(-(at.y - uRow) * TURN / uWide);
+void look(vec2 at, int which, inout vec4 sum, inout vec4 along){
+	vec4 way = uWay[which];
+	int row = int(way.z), period = int(way.w), most = int(uMost[which]);
+	vec2 body_ = uPlace[which].zw;
+	float turn = at.x / uWide * TURN + way.y, far = way.x * exp(-(at.y - uRow) * TURN / uWide);
 	// Only the difference from the known path is followed, which stays exact however deep the dive is.
 	// The path comes back to zero, so it can be followed round and round
-	vec2 dir = vec2(cos(turn), sin(turn)), c = uShift + far * dir, start = texelFetch(uOrbit, ivec2(1, uSet), 0).xy;
-	if (body(mul(c, vec2(uBody.x, -uBody.y)) / dot(uBody, uBody) * 1.03) || (far > 1e-4 && body(start + c))) { sum += vec4(.5, .5, 1., 1.); along += .5; return; }
+	vec2 dir = vec2(cos(turn), sin(turn)), c = uPlace[which].xy + far * dir, start = texelFetch(uOrbit, ivec2(1, row), 0).xy;
+	if (body(mul(c, vec2(body_.x, -body_.y)) / dot(body_, body_) * 1.03) || (far > 1e-4 && body(start + c))) { sum += vec4(.5, .5, 1., 1.); along += .5; return; }
 	vec2 d = vec2(0.), z = vec2(0.), was = z, slope = z, path = z, seen = vec2(9.);
 	int m = 0, n = 0, rounds = 0, mark = 1;
 	bool inside = false;
-	for (; n < uMost; n++) {
+	for (; n < most; n++) {
 		if (dot(slope, slope) < 1e18) slope = 2. * mul(z, slope) + vec2(far, 0.); // steeper than this is all lace
 		d = mul(2. * path + d, d) + c;
-		m = m + 1 == uPeriod ? 0 : m + 1;
-		path = texelFetch(uOrbit, ivec2(m, uSet), 0).xy;
+		m = m + 1 == period ? 0 : m + 1;
+		path = texelFetch(uOrbit, ivec2(m, row), 0).xy;
 		was = z;
 		z = path + d;
 		float r = dot(z, z);
@@ -56,7 +62,7 @@ void look(vec2 at, inout vec4 sum, inout vec4 along){
 		if (++rounds == mark) { seen = z; mark *= 2; }
 	}
 	// one that still has not decided is inside too, or in the finest of the lace if its neighbours all go other ways
-	if (inside || n == uMost) { sum += vec4(.5, .5, 1., inside || dot(slope, slope) < 1e6 ? 1. : 0.); along += .5; return; }
+	if (inside || n == most) { sum += vec4(.5, .5, 1., inside || dot(slope, slope) < 1e6 ? 1. : 0.); along += .5; return; }
 	// on its way out. The angle doubles with every step from here, so the strings take it from three steps before the end
 	vec2 z1 = n > 0 ? was : z, z2 = z1, z3 = z1;
 	c += start;
@@ -70,22 +76,36 @@ void look(vec2 at, inout vec4 sum, inout vec4 along){
 	sum += vec4(.5 + .5 * cos(contour * TURN), .5 + .5 * sin(contour * TURN), clamp((3. - log2(edge)) / 15., 0., 1.), 0.);
 	along += vec4(.5 + .5 * cos(contour * TURN / 16.), .5 + .5 * sin(contour * TURN / 16.), .5 + .5 * z3 / length(z3));
 }
+void point(vec2 at, int which, bool four, out vec4 sum, out vec4 along){
+	sum = along = vec4(0.);
+	look(at + vec2(.125, four ? .375 : .25), which, sum, along);
+	look(at - vec2(.125, four ? .375 : .25), which, sum, along);
+	if (four) {
+		look(at + vec2(-.375, .125), which, sum, along);
+		look(at + vec2(.375, -.125), which, sum, along);
+	}
+	sum /= float(uSamples);
+	along /= float(uSamples);
+}
 void main(){
 	vec2 at = gl_FragCoord.xy;
 	// a smaller copy of these rings was made earlier. Where that is all inside, so is this
 	float row = (at.y - uRow) * .5 + uKnown.x;
 	oString = vec4(0.);
 	if (row > uKnown.y && row < uKnown.z && textureLod(uCoarse, vec2(at.x / uWide, row / uKnown.w), 0.).a > .999) { o = vec4(.5, .5, 1., 1.); oString = vec4(.5); return; }
-	o = vec4(0.);
 	bool four = uSamples > 2;
-	look(at + vec2(.125, four ? .375 : .25), o, oString);
-	look(at - vec2(.125, four ? .375 : .25), o, oString);
-	if (four) {
-		look(at + vec2(-.375, .125), o, oString);
-		look(at + vec2(.375, -.125), o, oString);
+	point(at, 0, four, o, oString);
+	// The copy still wears the lace of the set it was found in, finer than any of its own. Down here that recedes little by
+	// little, thickest last, so there is no edge between one set and the next
+	float worn = (uSince + (at.y - uRow) * TURN / uWide) / ${WORN.toFixed(2)};
+	if (worn < 1.) {
+		vec4 lace, no;
+		point(at, 1, four, lace, no);
+		float left = lace.b - 1.4 * worn;
+		o.rg = mix(vec2(.5), o.rg, smoothstep(0., .05, o.b - left)); // no string before there is room for it
+		o.b = max(o.b, left);
+		o.a = mix(lace.a, o.a, smoothstep(0., .6, worn));
 	}
-	o /= float(uSamples);
-	oString /= float(uSamples);
 }`;
 
 const PICTURE = `
@@ -106,6 +126,13 @@ vec4 ring(int k, vec2 at, out vec4 along){
 	if (k == 5) { along = textureLod(uT5, uv, 0.); return textureLod(uS5, uv, 0.); }
 	along = textureLod(uT6, uv, 0.); return textureLod(uS6, uv, 0.);
 }
+float edge(int k, vec2 at){
+	vec2 uv = vec2(at.x, (at.y * uRings[k].x + uRings[k].y) / uRings[k].z);
+	return k == 0 ? textureLod(uS0, uv, 0.).b : k == 1 ? textureLod(uS1, uv, 0.).b : k == 2 ? textureLod(uS2, uv, 0.).b : k == 3 ? textureLod(uS3, uv, 0.).b
+		: k == 4 ? textureLod(uS4, uv, 0.).b : k == 5 ? textureLod(uS5, uv, 0.).b : textureLod(uS6, uv, 0.).b;
+}
+// the notes go up and down again in sixteens
+vec2 pluck(int note){ note &= 15; return uStrings[note < ${STRINGS} ? note : 16 - note]; }
 // the letters stand low in the picture, and a breakdown eats them away along the edges of the set
 vec2 letters(vec2 p, float grain){
 	vec2 w = word(p - vec2(0., -.335 + uWordSize * uWordBase));
@@ -125,15 +152,31 @@ void main(){
 
 	// every contour is a string. It is held where the angle is 0 or half a turn, and swings in between, in its own note
 	float c = atan(s.g - .5, s.r - .5) / (2. * PI), number = floor(atan(t.g - .5, t.r - .5) / (2. * PI) * 16. - c + 16.5), a = atan(t.a - .5, t.b - .5), w = 1. / max(px * .693, .01);
-	// Lace, where the lines would be too close to tell apart, is one flat colour. Everything else is open, and strung.
-	// Where a copy takes over as the next whole set, each string thins out into the lace, and the new set's strings grow out of it, in a shade of their own
-	float away = at.y - uNext, grown = smoothstep(.05, 1.3, abs(away)) * .62;
-	float open = smoothstep(4., 7., px) * (1. - smoothstep(grown - w, grown + w, abs(c)) * smoothstep(.52, .42, grown)) * smoothstep(0., .08, grown);
-	vec3 shade = mix(uHot, uGlow, mix(uTints.x, uTints.y, smoothstep(-4., 3., away)));
-	vec3 col = mix(shade * (.15 + .2 * uLoud + .1 * uHit), uDeep * .55, open);
+	// Where a copy takes over as the next whole set, the strings thin out and all the land runs together. The new set's
+	// valleys then open in it, in a shade of their own
+	float away = at.y - uNext, grown = (away > 0. ? smoothstep(.5, 1.9, away) : smoothstep(0., -.6, away)) * .62;
+	float open = smoothstep(4.5, 8., px) * smoothstep(0., .15, length(s.rg - .5)) * (1. - smoothstep(grown - w, grown + w, abs(c)) * smoothstep(.52, .42, grown)) * smoothstep(0., .08, grown);
+	vec3 col = uDeep * .55 * open;
+	// Where the lines would be too close to tell apart they stop, and what there is to see is the land itself: every branch
+	// and spiral of the set, brighter the closer to it, and lit from one side like a relief
+	if (open < 1.) {
+		float unit = uRings[k].x, one = r * uPy / unit, wide = max(1., 1. / one); // how many pixels a point of these rings is
+		vec2 e = vec2(wide / (2. * PI * unit), wide / unit), out_ = p / r;
+		vec2 rise = vec2(edge(k, at + vec2(e.x, 0.)) - edge(k, at - vec2(e.x, 0.)), edge(k, at - vec2(0., e.y)) - edge(k, at + vec2(0., e.y)));
+		vec2 tilt = (rise.x * vec2(-out_.y, out_.x) + rise.y * out_) * 5.2 * max(px, .5 * one) / max(one, 1.);
+		float lit = dot(tilt, vec2(-.6, .8)) / (1. + .3 * dot(tilt, tilt));
+		float near = log2(max(px, 1e-4)), ridge = smoothstep(3., -5.5, near), core = smoothstep(-5., -10., near);
+		// the colour also turns slowly with the number of steps, and so does the note that lights it up
+		vec2 slow = 2. * t.rg - 1.;
+		float turn = dot(slow, vec2(cos(uTints.x * 6.), sin(uTints.x * 6.))), n = fract(atan(slow.y, slow.x) / (2. * PI)) * 16.;
+		float own = mix(pluck(int(n)).x, pluck(int(n) + 1).x, fract(n)) * length(slow);
+		vec3 land = mix(uHot * .8, uGlow, clamp(mix(uTints.x, uTints.y, smoothstep(-4., 3., away)) * .5 + 1.3 * ridge * ridge - .9 * core + .3 * turn - .25, 0., 1.)) * mix(.04, 1.1, pow(ridge, 1.5)) * (1. - .6 * core);
+		land = (land + uLine * .45 * pow(ridge, 5.) * (1. - core)) * (.7 + .6 * clamp(lit + .15, -.6, 1.6));
+		col += (1. - open) * mix(uDeep * .55, land * (.4 + .45 * uLoud + .3 * uHit + .7 * own), smoothstep(0., .3, ridge));
+	}
 
 	int note = int(mod(number, 16.));
-	vec2 swing = uStrings[note < ${STRINGS} ? note : 16 - note];
+	vec2 swing = pluck(note);
 	// it never swings so far that its line would touch the next one's half of the gap, so the shortest are stiff
 	float when = swing.y + float(note) * 1.7, wide = swing.x * clamp(.5 - 3.5 * w, 0., .43);
 	vec3 bend = vec3(.7, .21, .09), sway = bend * vec3(cos(when), cos(2. * when + 1.), cos(3. * when)), wave = vec3(sin(a), sin(2. * a), sin(3. * a));
@@ -173,7 +216,7 @@ export function mandelbrot(G) {
 	/** How far down its set this depth is: 0 at the start, 1 where the copy fills the picture. */
 	const along = (s, depth) => Math.max(0, depth - s.zero) / (s.next - s.zero);
 	/** About how many steps a point takes at this depth. At the edge of a copy it is many times more than on the way there. */
-	const steps = (depth) => { const s = dive.at(depth), near = along(s, depth); return 50 + s.period * (1.2 * near + 20 * Math.max(0, near - 0.8)); };
+	const steps = (depth) => { const s = dive.at(depth), near = along(s, depth); return 50 + s.period * (1.2 * near + 20 * Math.max(0, near - 0.8)) + (depth - s.from < WORN ? dive.stage(s.i - 1).period * 7 : 0); };
 
 	/** As many points round as there are pixels round the picture, a little inside its edge. */
 	function fit(tall, far) {
@@ -214,11 +257,13 @@ export function mandelbrot(G) {
 				known[2] = known[0] + c.hi - a / 2 - 1;
 				known[3] = c.kept.h;
 			}
+			const old = s.i && top - s.from < WORN ? dive.stage(s.i - 1) : s;
+			const way = (s) => [Math.exp(s.zero - top), mod(s.turn, 2 * Math.PI), pathOf(s), s.period], place = (s) => [...s.shift, ...s.body];
 			gl.viewport(0, y, l.across, n);
 			rings.use({
-				uOrbit: orbit, uCoarse: c ? c.kept.tex : orbit, uKnown: known, uWide: l.across, uRow: y,
-				uFar: Math.exp(s.zero - top), uTurn: mod(s.turn, 2 * Math.PI), uShift: s.shift, uBody: s.body,
-				uSamples: fine ? 4 : 2, uSet: pathOf(s), uPeriod: s.period, uMost: Math.round(900 + s.period * 60 * Math.min(1, Math.max(0, along(s, top) - 0.5) / 0.4))
+				uOrbit: orbit, uCoarse: c ? c.kept.tex : orbit, uKnown: known, uWide: l.across, uRow: y, uSince: s.i ? top - s.from : 99,
+				uWay: [...way(s), ...way(old)], uPlace: [...place(s), ...place(old)], uSamples: fine ? 4 : 2,
+				uMost: [Math.round(900 + s.period * 60 * Math.min(1, Math.max(0, along(s, top) - 0.5) / 0.4)), 900 + old.period * 60]
 			});
 			G.quad();
 			a += n;
