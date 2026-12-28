@@ -127,7 +127,7 @@ export function createRenderer(canvas, { small = false } = {}) {
 	/** With no music nothing moves, so there is nothing new to draw once the last changes have settled in. */
 	function resting(f, set, dt) {
 		if (f.play || f.drop || made[set.scene]?.busy) { rested = 0; return false; }
-		const same = `${LOOKS.map((k) => set[k])} ${set.logos.length} ${SOUNDS.map((k) => f[k].toFixed(3))} ${f.spec.reduce((a, b) => a + b, Math.min(f.wave, 9)).toFixed(2)} ${asked === ready}`;
+		const same = `${LOOKS.map((k) => set[k])} ${set.logos.length} ${SOUNDS.map((k) => f[k].toFixed(3))} ${f.spec.reduce((a, b) => a + b, Math.min(f.wave, 9)).toFixed(2)} ${f.strings.reduce((a, b, i) => (i % 2 ? a : a + b), 0).toFixed(2)} ${asked === ready}`;
 		rested = settled && (same === seen || !seen) ? rested + dt : 0;
 		seen = same;
 		if (due) return (due = false); // the first picture, or the first at a new size, is complete as it is
@@ -218,7 +218,7 @@ export function createRenderer(canvas, { small = false } = {}) {
 			uHigh: Math.min(1.3, f.high * amp), uLevel: f.level * Math.min(1.2, amp), uLoud: Math.min(1.3, f.loud * amp), uHit: Math.min(1.4, f.hit * amp), uReact: amp, uBeat: f.beat % 4096,
 			uDrop: f.drop * f.drop, uBreak: f.brk * f.brk * (3 - 2 * f.brk), uDeep: colors[0], uLine: colors[1], uGlow: colors[2], uHot: colors[3],
 			uSpec: specTex, uHist: histTex, uHead: (f.row + 0.5 + f.rowFrac - 1) / ROWS, uWord: wordTex,
-			uApart: takeApart(f, dt * Math.max(f.play, f.drop)), uWordWide: G.word.width * 4, uWordBase: G.word.base, uWordOn: wordMix * wordMix * (3 - 2 * wordMix), uWordSize: Math.min(0.33, (asp * 0.9) / (4 * Math.max(G.word.width, 0.1)))
+			uApart: takeApart(f, dt * Math.max(f.play, f.drop)), uWordWide: G.word.width * 4, uWordBase: G.word.base, uTrails: set.trails, uWordOn: wordMix * wordMix * (3 - 2 * wordMix), uWordSize: Math.min(0.33, (asp * 0.9) / (4 * Math.max(G.word.width, 0.1)))
 		});
 		scene(now).draw(u, sceneA, f, dt);
 		let out = sceneA;
@@ -253,8 +253,8 @@ export function createRenderer(canvas, { small = false } = {}) {
 		settled = k === 1 && key === wordKey && wordMix === (want ? 1 : 0) && near(dim, set.blackout ? 0 : 1) && near(wallMix, wall ? 1 : 0) && goal.every((c, i) => c.every((v, j) => near(colors[i][j], v)));
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		gl.viewport(0, 0, fullW, fullH);
-		const light = dim < 0.004 ? 0 : dim;
-		final.use({ uSize: [W, H], uWall: wallMix, uT: keepA.tex, uBloom: src.tex, uPush: 0.028 * u.uHit + 0.016 * u.uLow + 0.05 * f.rise * f.rise, uGlowAmt: (0.27 + 0.12 * u.uLoud + 0.14 * u.uHit) * set.glow, uGrain: f.flow % 10, uDim: light, uDropF: f.drop * 0.6 });
+		const light = dim < 0.004 ? 0 : dim, lean = known(now).steady ? 1 - k : before && known(before).steady ? k : 1; // a steady scene moves its own camera
+		final.use({ uSize: [W, H], uWall: wallMix, uT: keepA.tex, uBloom: src.tex, uPush: lean * (0.028 * u.uHit + 0.016 * u.uLow + 0.05 * f.rise * f.rise), uGlowAmt: (0.27 + 0.12 * u.uLoud + 0.14 * u.uHit) * set.glow, uGrain: f.flow % 10, uDim: light, uDropF: lean * f.drop * 0.6 });
 		G.quad();
 		return true;
 	}

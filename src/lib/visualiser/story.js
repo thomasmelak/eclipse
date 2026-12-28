@@ -2,9 +2,10 @@
 // What the music does to the picture over minutes rather than moments. A groove is totality. In a breakdown the moon slides
 // off the sun, a riser brings it back, and the drop closes it. Everything here moves only while there is music:
 // when it stops, so does the picture.
-import { restNear, dark } from './dive.js';
+import { createDive } from './dive.js';
 
 export const TURNS = 16; // rings of cloth, each stepping to its own part of the sound
+export const STRINGS = 9; // notes of the strings in the Mandelbrot scene, from bass to hats
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const smooth = (v) => { const x = clamp(v); return x * x * (3 - 2 * x); };
 const follow = (now, next, rate, dt) => now + (next - now) * (1 - Math.exp(-dt * rate));
@@ -16,13 +17,15 @@ export const beginning = () => ({
 	open: 0, // how far the moon is off the sun
 	flow: 0, tide: 0, // the clocks: flow only runs forward, the tide turns and runs in during a riser
 	pace: 1, wave: 9, // how fast the land goes by, and seconds since the last drop
-	dive: 0.4, motion: 1, // how deep into the Mandelbrot set, and the Movement fader
+	dive: -1.3, way: createDive(), motion: 1, // how deep into the Mandelbrot set, by which way, and the Movement fader
+	strings: new Float32Array(STRINGS * 2), // how far each string swings, and where in its swing it is
 	turns: new Float32Array(TURNS)
 });
 
 export function createStory(f, { bins, rows }) {
 	const want = new Float32Array(TURNS), was = new Float32Array(TURNS), wait = new Float32Array(TURNS);
 	const soft = new Float32Array(bins);
+	const peak = new Float32Array(STRINGS), usual = new Float32Array(STRINGS);
 	let rowClock = 0, tideWay = 1, fall = 0;
 
 	/** A drop: from the music, or from the button. */
@@ -53,10 +56,22 @@ export function createStory(f, { bins, rows }) {
 		f.tide += go * push * tideWay;
 		f.pace = follow(f.pace, (1 - 0.62 * out) * (0.65 + 0.5 * f.loud) + 1.7 * f.rise * f.rise + 1.3 * f.drop, 4, go);
 
-		// the dive: on and on with the beat. In a breakdown it comes to rest at the nearest moon, and the drop goes through it
-		const rest = restNear(f.dive) - f.dive, calm = f.brk > 0.3 || f.rise > 0;
-		fall = follow(fall, calm ? clamp(rest * 0.8, -1.1, 1.5) : push * 0.3 * f.motion * (1 + 1.4 * dark(f.dive)) + 1.6 * f.drop * smooth((f.wave - 0.5) / 1.2), calm ? 2.5 : 5, go);
-		f.dive = Math.max(0, f.dive + go * fall);
+		// the camera that falls into the Mandelbrot set. It goes with the beat, all but hovers in a breakdown and a riser,
+		// and all a drop does is throw it forward
+		fall = follow(fall, push * 0.22 * f.motion * (1 - 0.85 * Math.max(out, smooth(f.rise / 0.16))) + 3.2 * f.drop, f.drop > 0.3 ? 7 : 4, go);
+		f.dive += go * fall;
+		// its strings: each is plucked by the sounds that start in its own part of the spectrum, hums along with what stays, and
+		// rings on by itself, the bass longest
+		for (let i = 0, a = 0; i < STRINGS; i++) {
+			const b = Math.round(bins * 0.92 * ((i + 1) / STRINGS));
+			let top = 0;
+			for (; a < b; a++) top = Math.max(top, f.spec[a]);
+			peak[i] = Math.max(0.25, top, peak[i] * Math.exp(-dt * 0.12));
+			const pluck = Math.min(1, (1.7 * Math.max(0, top - usual[i]) + 0.4 * top) / peak[i]);
+			usual[i] = follow(usual[i], top, 5, dt);
+			f.strings[i * 2] = Math.max(f.strings[i * 2] * Math.exp(-dt * (1.5 + 0.35 * i)), pluck * f.play);
+			f.strings[i * 2 + 1] = (f.strings[i * 2 + 1] + dt * 2 * Math.PI * (3 + 0.7 * i)) % (2 * Math.PI);
+		}
 
 		// each ring of the cloth takes a step when its own part of the sound starts
 		const wide = bins / TURNS;
