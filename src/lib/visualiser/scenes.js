@@ -1,6 +1,6 @@
 // @ts-nocheck
 // The scenes. Four are about the same place: an eclipse, a lake in the Rift, and the camp beside it. The fifth, in
-// mandelbrot.js, is the eclipse again, with a fractal for a moon.
+// mandelbrot.js, is pure mathematics.
 import { COMMON } from './common.glsl.js';
 import { QUAD } from './gl.js';
 import { paintShore, acacia, rng } from './nature.js';
@@ -644,5 +644,5 @@ export const SCENES = [
 	{ id: 'rift', name: 'Rift', line: 'Flying down the valley, hills made of sound', make: rift },
 	{ id: 'weave', name: 'Weave', line: 'Tibeb cloth, every ring stepping to its own sound', make: weave },
 	{ id: 'embers', name: 'Embers', line: 'Sparks that build the van, the acacia, the sun', needs: 'float', make: embers },
-	{ id: 'mandelbrot', name: 'Mandelbrot', line: 'Falling into the Mandelbrot set, from moon to moon', make: mandelbrot }
+	{ id: 'mandelbrot', name: 'Mandelbrot', line: 'An endless fall, its lines plucked like strings', steady: true, make: mandelbrot }
 ];

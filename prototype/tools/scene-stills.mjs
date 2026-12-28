@@ -11,7 +11,7 @@ const js = (await build({
 		contents: `
 			import { createRenderer, DEFAULTS } from '../src/lib/visualiser/renderer.js';
 			import { createPretend } from '../src/lib/visualiser/pretend.js';
-			import { restNear } from '../src/lib/visualiser/dive.js';
+			import { createDive } from '../src/lib/visualiser/dive.js';
 			window.draw = async () => {
 				const canvas = document.createElement('canvas'), R = createRenderer(canvas, { small: true }), small = document.createElement('canvas');
 				R.size(1024, 576);
@@ -22,7 +22,7 @@ const js = (await build({
 					await R.prepare(s.id);
 					const music = createPretend({ arrange: false });
 					music.skip(s.id === 'embers' ? 11 : 9.25);
-					if (s.id === 'mandelbrot') music.frame.dive = restNear(0);
+					if (s.id === 'mandelbrot') Object.assign(music.frame, { dive: -1, way: createDive((() => { let n = 0; return () => (n += 0.618) % 1; })()) }); // always the same way in
 					for (let i = 0; i < (s.needs ? 40 : 3) || R.scene(s.id).busy; i++) R.render(music.step(1 / 60), { ...DEFAULTS, scene: s.id }, i ? 1 / 60 : 2);
 					g.drawImage(canvas, 0, 0, 384, 216);
 					out[s.id] = small.toDataURL('image/webp', 0.7).split(',')[1];
