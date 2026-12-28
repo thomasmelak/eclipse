@@ -8,7 +8,7 @@ import { QUAD } from './gl.js';
 import { LENS, FOOT } from './flight.js';
 
 const BLOCK = 6; // rays to a block, each way
-const SHARE = 0.62; // rays are sent for this much of the picture's width and height. The rest is filled in over the next frames
+const SHARE = 0.5, MOST = 6e5; // rays are sent for this much of the picture's width and height, and no more than this many. The rest is filled in over the next frames
 const FAR = 5; // nothing of it is further away than this
 
 const BULB = `
@@ -64,8 +64,8 @@ void main(){
 	bool hit = false;
 	for (int i = 0; i < 90 && t < FAR; i++) {
 		h = bulb(uEye + d * t, 6, seen);
-		if (h < px * t * .6) { hit = true; break; }
-		t += h * .95;
+		t += h * 1.15; // the distance is always understated, so a little more is safe
+		if (h < px * t) { hit = true; break; }
 	}
 	vec3 col = uDeep * .55;
 	if (hit || t < FAR) {
@@ -77,7 +77,7 @@ void main(){
 		float luck = fract(52.9829189 * fract(dot(gl_FragCoord.xy + uTurn * 5.588238, vec2(.06711056, .00583715))));
 		float shut = 0., share = .72, reach = (.02 * mix(uHeight, t, .5) + e) * exp2(2. * luck);
 		for (int i = 0; i < 2; i++) {
-			shut += share * max(reach - bulb(p + n * reach, 5, no), 0.) / reach;
+			shut += share * max(reach - bulb(p + n * reach, 4, no), 0.) / reach;
 			share *= .5;
 			reach *= 5.;
 		}
@@ -86,11 +86,13 @@ void main(){
 		vec3 L = normalize(uRight * .75 + uUp * .62 + uAhead * .1);
 		float sun = max(dot(n, L), 0.);
 		if (sun > 0.) {
-			float x = (e * 3. + .02 * uHeight) * (.75 + .6 * luck), lit = 1.;
+			float x = (e * 3. + .02 * uHeight), lit = 1., last = 1e9;
 			for (int i = 0; i < uCare; i++) {
-				float g = bulb(p + n * e * 2. + L * x, 5, no);
-				lit = min(lit, 7. * g / x);
-				x += clamp(g, .25 * x, 1.6 * x);
+				// how near the way to the light passes, worked out between the last two steps as well, so few steps leave no bands
+				float g = bulb(p + n * e * 2. + L * x, 4, no), y = g * g / (2. * last);
+				lit = min(lit, 7. * sqrt(max(g * g - y * y, 0.)) / max(x - y, 1e-5));
+				last = g;
+				x += clamp(g, .5 * x, 1.5 * x);
 				if (lit < .02 || x > 1.2) break;
 			}
 			sun *= smoothstep(0., 1., lit);
@@ -190,7 +192,8 @@ export function mandelbulb(G) {
 			const { w, h } = target, c = f.flight;
 			if (kept?.w !== w || kept.h !== h) {
 				[start, now, kept, next].forEach((t) => t?.free());
-				rays = [Math.ceil(w * SHARE), Math.ceil(h * SHARE)];
+				const share = Math.min(SHARE, Math.sqrt(MOST / (w * h)));
+				rays = [Math.ceil(w * share), Math.ceil(h * share)];
 				start = G.target(Math.ceil(rays[0] / BLOCK), Math.ceil(rays[1] / BLOCK), 'color', { filter: gl.NEAREST });
 				now = G.target(...rays, 'color', { filter: gl.NEAREST });
 				kept = G.target(w, h);
