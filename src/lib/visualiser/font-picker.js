@@ -8,7 +8,7 @@ const KEEP = 8; // how many of the crew's own fonts stay in the list
 export function mountFontPicker(host, { value, own = [], label = 'Font', sample = () => '', onpick }) {
 	const uid = `vf-${Math.random().toString(36).slice(2, 7)}`;
 	host.classList.add('vf');
-	host.innerHTML = `<button type="button" class="vf-open" aria-haspopup="listbox" aria-expanded="false" aria-label="${label}"><span></span></button>
+	host.innerHTML = `<button type="button" class="vf-open" aria-haspopup="listbox" aria-expanded="false"><span></span></button>
 	<div class="vf-pop" popover="auto">
 		<div class="vf-find" hidden><button type="button" class="vf-back" aria-label="Back to the festival's fonts">←</button><input type="search" placeholder="Search your fonts" aria-label="Search your fonts" role="combobox" aria-expanded="true" aria-controls="${uid}" autocomplete="off" spellcheck="false"></div>
 		<div class="vf-list" id="${uid}" role="listbox" aria-label="${label}" tabindex="0"></div>
@@ -23,6 +23,7 @@ export function mountFontPicker(host, { value, own = [], label = 'Font', sample 
 		const f = fontOf(now, own), face = button.firstChild;
 		face.textContent = f.name;
 		button.title = f.name;
+		button.setAttribute('aria-label', `${label}: ${f.name}`);
 		addFace(f).catch(() => {}).then(() => { if (now === f.id || !f.src) face.style.font = f.style; });
 	}
 	// a face is only fetched once its row is in view: a designer's computer can hold thousands

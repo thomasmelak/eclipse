@@ -6,7 +6,7 @@ import { COMMON } from './common.glsl.js';
 import { SCENES } from './scenes.js';
 import { PALETTES } from './palettes.js';
 import { drawWord } from './word.js';
-import { fontOf, addFace } from './fonts.js';
+import { fontOf, addFace, addSheet } from './fonts.js';
 import { BINS, ROWS } from './listener.js';
 
 const HEAD = `#version 300 es
@@ -88,13 +88,53 @@ export function createRenderer(canvas, { small = false } = {}) {
 	function fetchFont(key, font, text) {
 		asked = key;
 		const done = () => { if (asked === key) ready = key; };
-		Promise.race([addFace(font, canvas.ownerDocument).then(() => canvas.ownerDocument.fonts.load(font.at(100), text)), new Promise((r) => setTimeout(r, 2500))]).then(done, done);
+		const doc = canvas.ownerDocument;
+		Promise.race([Promise.all([addFace(font, doc), addSheet(doc)]).then(() => doc.fonts.load(font.at(100), text)), new Promise((r) => setTimeout(r, 2500))]).then(done, done);
 	}
 	let wallMix = 0;
 
 	const usable = SCENES.filter((s) => !s.needs || G[s.needs]);
 	const made = {};
-	const scene = (id) => (made[id] ??= (usable.find((s) => s.id === id) ?? usable[0]).make(G));
+	const known = (id) => usable.find((s) => s.id === id) ?? usable[0];
+	/** The scene, made on the spot if it has to be. */
+	function scene(id) {
+		if (made[id]) return made[id];
+		const s = known(id), work = s.paint?.(G);
+		let piece = work?.next();
+		while (piece && !piece.done) piece = work.next();
+		return (made[id] = s.make(G, piece?.value));
+	}
+	/** Make a scene ready to draw while the page carries on. */
+	async function prepare(id) {
+		const s = known(id), work = !made[id] && s.paint?.(G);
+		if (work) {
+			let piece = work.next(), since = performance.now();
+			while (!piece.done) {
+				if (performance.now() - since > 8) {
+					await new Promise((r) => setTimeout(r));
+					since = performance.now();
+				}
+				piece = work.next();
+			}
+			made[id] ??= s.make(G, piece.value);
+		} else scene(id);
+		await G.built();
+	}
+
+	let rested = Infinity, due = true, seen = '', settled = true;
+	const LOOKS = ['scene', 'palette', 'intensity', 'motion', 'glow', 'trails', 'word', 'font', 'wordHide', 'logoHide', 'logoMode', 'blackout'];
+	const SOUNDS = ['brk', 'rise', 'open', 'flow', 'tide', 'level', 'loud', 'hit', 'low', 'mid', 'high', 'kick', 'beat', 'rows', 'rowFrac'];
+	/** With no music nothing moves, so there is nothing new to draw once the last changes have settled in. */
+	function resting(f, set, dt) {
+		if (f.play || f.drop) { rested = 0; return false; }
+		const same = `${LOOKS.map((k) => set[k])} ${set.logos.length} ${SOUNDS.map((k) => f[k].toFixed(3))} ${f.spec.reduce((a, b) => a + b, Math.min(f.wave, 9)).toFixed(2)} ${asked === ready}`;
+		rested = settled && (same === seen || !seen) ? rested + dt : 0;
+		seen = same;
+		if (due) return (due = false); // the first picture, or the first at a new size, is complete as it is
+		// then the trails still have to fade, and the sparks to fly home
+		return rested > Math.log(0.003) / (60 * Math.log(keep(set.trails))) + (known(set.scene).needs ? 3 : 0.5);
+	}
+	const keep = (trails) => (trails > 0.01 ? 0.55 + 0.42 * trails : 0.01); // how much light is left behind after a sixtieth of a second
 
 	let W = 0, H = 0, fullW = 0, fullH = 0, sceneA, sceneB, mixT, keepA, keepB, ups = [], downs = [];
 	/** w by h is the screen; scale is how much of that the scenes are drawn at. Logos, text and grain always get all of it. */
@@ -102,6 +142,7 @@ export function createRenderer(canvas, { small = false } = {}) {
 		if (fullW !== w || fullH !== h) { fullW = canvas.width = w; fullH = canvas.height = h; }
 		w = Math.max(2, Math.round(w * scale));
 		h = Math.max(2, Math.round(h * scale));
+		due = true;
 		if (w === W && h === H) return;
 		W = w;
 		H = h;
@@ -130,10 +171,11 @@ export function createRenderer(canvas, { small = false } = {}) {
 		return apart < 0.002 ? 0 : apart;
 	}
 
-	let now = null, before = null, k = 1, colors = null, dim = 0;
+	let now = null, before = null, k = 1, colors = null, dim = 1;
 	const tuned = {};
+	/** Returns false if there was nothing new to draw. */
 	function render(f, set, dt) {
-		if (!W) return;
+		if (!W || resting(f, set, dt)) return false;
 		gl.bindVertexArray(G.vao);
 		// sound
 		gl.bindTexture(gl.TEXTURE_2D, specTex);
@@ -190,7 +232,7 @@ export function createRenderer(canvas, { small = false } = {}) {
 		// light left behind
 		keepB.bind();
 		
-		trails.use({ uNew: out.tex, uOld: keepA.tex, uKeep: set.trails > 0.01 ? (0.55 + 0.42 * set.trails) ** (dt * 60) : 0, uGrow: 1 - 0.10 * set.trails * dt * (0.2 + f.loud + 2 * f.hit) * Math.max(f.play, f.drop) });
+		trails.use({ uNew: out.tex, uOld: keepA.tex, uKeep: set.trails > 0.01 ? keep(set.trails) ** (dt * 60) : 0, uGrow: 1 - 0.10 * set.trails * dt * (0.2 + f.loud + 2 * f.hit) * Math.max(f.play, f.drop) });
 		G.quad();
 		[keepA, keepB] = [keepB, keepA];
 		let src = keepA;
@@ -207,20 +249,23 @@ export function createRenderer(canvas, { small = false } = {}) {
 			src = ups[i];
 		}
 		dim += ((set.blackout ? 0 : 1) - dim) * (1 - Math.exp(-dt * 7));
+		const near = (a, b) => Math.abs(a - b) < 0.003;
+		settled = k === 1 && key === wordKey && wordMix === (want ? 1 : 0) && near(dim, set.blackout ? 0 : 1) && near(wallMix, wall ? 1 : 0) && goal.every((c, i) => c.every((v, j) => near(colors[i][j], v)));
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		gl.viewport(0, 0, fullW, fullH);
 		const light = dim < 0.004 ? 0 : dim;
 		final.use({ uSize: [W, H], uWall: wallMix, uT: keepA.tex, uBloom: src.tex, uPush: 0.028 * u.uHit + 0.016 * u.uLow + 0.05 * f.rise * f.rise, uGlowAmt: (0.27 + 0.12 * u.uLoud + 0.14 * u.uHit) * set.glow, uGrain: f.flow % 10, uDim: light, uDropF: f.drop * 0.6 });
 		G.quad();
+		return true;
 	}
 	return {
-		size, render, scene, gl, scenes: usable,
+		size, render, scene, prepare, gl, slow: G.slow, scenes: usable,
 		/** Prepare every scene now, one at a time, so the first visit to each never stutters mid-set. */
 		async warm() {
 			for (const s of usable) {
 				await new Promise((r) => setTimeout(r, 120));
 				if (gl.isContextLost()) return;
-				scene(s.id);
+				await prepare(s.id);
 			}
 		},
 		dispose() { gl.getExtension('WEBGL_lose_context')?.loseContext(); }

@@ -56,8 +56,9 @@ export function acacia(seed, spread = 1) {
 	return { branches, leaves };
 }
 
-/** Paint the near shore as a mask: red is the silhouette, green is lantern light. */
-export function drawShore(width = 2048) {
+/** Paint the near shore as a mask: red is the silhouette, green is lantern light. A few thousand strokes, so it is
+ *  painted in pieces: it stops after each one, and hands over the canvas at the end. */
+export function* paintShore(width = 2048) {
 	const c = document.createElement('canvas');
 	const H = width / 2; // the texture is two screen-heights wide and one high
 	c.width = width;
@@ -88,9 +89,10 @@ export function drawShore(width = 2048) {
 		g.moveTo(x, ground(x) + 2);
 		g.quadraticCurveTo(x + lean * 0.3, ground(x) - h * 0.6, x + lean, ground(x) - h);
 		g.stroke();
+		if (i % 400 === 0) yield;
 	}
 	const S = width / 2048;
-	function tree(x, size, seed, spread, flip = 1) {
+	function* tree(x, size, seed, spread, flip = 1) {
 		const t = acacia(seed, spread), y0 = ground(x) + 6 * S, s = size * H;
 		const px = (p) => [x + p[0] * s * flip, y0 - p[1] * s];
 		g.lineCap = 'round';
@@ -101,9 +103,12 @@ export function drawShore(width = 2048) {
 			g.lineTo(...px(b));
 			g.stroke();
 		}
+		yield;
 		g.fillStyle = '#f00';
+		let n = 0;
 		const each = size > 0.5 ? 4 : 2; // the near trees carry more, finer leaves
 		for (const l of t.leaves) {
+			if (++n % 200 === 0) yield;
 			const [lx, ly] = px(l);
 			for (let i = 0; i < each; i++) {
 				g.beginPath();
@@ -139,10 +144,10 @@ export function drawShore(width = 2048) {
 		g.fillRect(x - w, y - h, w * 2, h);
 		g.restore();
 	}
-	tree(width * 0.085, 0.8, 11, 1.15);
-	tree(width * 0.235, 0.36, 23, 1.2, -1);
-	tree(width * 0.94, 0.62, 37, 1.2, -1);
-	tree(width * 0.83, 0.31, 52, 1.15);
+	yield* tree(width * 0.085, 0.8, 11, 1.15);
+	yield* tree(width * 0.235, 0.36, 23, 1.2, -1);
+	yield* tree(width * 0.94, 0.62, 37, 1.2, -1);
+	yield* tree(width * 0.83, 0.31, 52, 1.15);
 	tent(width * 0.165, 92 * S, 0.9);
 	tent(width * 0.29, 60 * S, 0.7);
 	tent(width * 0.775, 66 * S, 0.8);

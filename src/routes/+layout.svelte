@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '#lib/fonts.css';
 	import '../app.css';
 	import favicon from '#lib/assets/favicon.svg';
 	import SiteNav from '#lib/components/SiteNav.svelte';
@@ -19,7 +20,7 @@
 <svelte:head>
 	<link rel="icon" href={favicon} />
 	<title>Eclipse, Lake Langano</title>
-	<meta name="description" content="Eclipse travel and music festival. New Years Edition at Lake Langano." />
+	{#if !bare}<meta name="description" content="Eclipse is a techno and Afro tech festival on the shore of Lake Langano, Ethiopia, from 30 December 2026 to 2 January 2027. Get tickets, book a stay and take the bus down from Addis." />{/if}
 </svelte:head>
 
 {#if bare}

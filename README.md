@@ -43,11 +43,11 @@ ORIGIN=https://your-domain BOOKING_SECRET=some-long-random-string node build
 - `src/lib/visualiser/scenes.js`: the scenes (plain WebGL2, no dependencies). The primary text belongs to each one: it stands in the lake, is cut from the valley's contour lines, is woven into the cloth, or is made of sparks. A breakdown takes it apart and the drop brings it back.
 - `src/lib/visualiser/fonts.js` and `font-picker.js`: typefaces for the text, including fonts installed on the computer (Chrome and Edge) and font files.
 - `src/lib/visualiser/logos.js`, `texts.js`, `logo-layer.js` and `handles.js`: sponsor logos and extra lines of text. Vector files stay vectors and are drawn over the picture at the screen's own resolution, in their original colours, white, black or the scene's colour. They can be dragged, resized, aligned and evenly spaced on the preview, and reach the projector when Update is clicked.
-- `src/lib/visualiser/stage.js`: draws at the screen's pace. A slow machine draws the scenes with fewer pixels and scales them up smoothly.
+- `src/lib/visualiser/stage.js`: draws at the screen's pace. A slow machine draws the scenes with fewer pixels and scales them up smoothly. While no music plays and nothing is being changed, nothing is drawn at all.
 - `src/lib/visualiser/desk.js` and `screen.js`: the controls and the projector window. The projector window reads the controls window directly, so there is no server and nothing leaves the laptop.
 - "Play demo track" runs through a groove, a breakdown, a riser and a drop, for trying it without a DJ.
 - Keys, in either window: `1` to `4` scenes, `Space` drop (hold it to stay there), `B` blackout, `T` tap tempo, `F` full screen.
-- `prototype/` builds the same source into `/visualiser/` on GitHub Pages. `prototype/tools/van-points.mjs` regenerates the van made of sparks.
+- `prototype/` builds the same source into `/visualiser/` on GitHub Pages. `prototype/tools/van-points.mjs` regenerates the van made of sparks. `prototype/tools/scene-stills.mjs` redraws the small scene pictures on the controls; run it when a scene changes.
 
 ## Shuttle and bus tracker
 
@@ -61,3 +61,9 @@ ADMIN_PASSWORD=choose-something npm run dev
 ```
 
 Shuttle code lives in `src/lib/shuttle/` (types, map geography, components) and `src/lib/server/shuttle.ts`. Organizer login is in `src/lib/server/admin.ts` and can guard other organizer pages.
+
+## Loading
+
+The page comes first and the 3D road after it. `journey.js`, with three.js, is a separate file that is fetched once the page is on screen and the browser is idle. The land is then built in steps of a few milliseconds, and shaders are compiled in the background, so scrolling and tapping work throughout. The detailed van follows last. On a computer without a graphics card the road is drawn only when it moves.
+
+Unbounded and Inter Tight are served from `static/fonts` (SIL Open Font License, included there). The visualiser's extra typefaces still come from Google Fonts, after its page has loaded.

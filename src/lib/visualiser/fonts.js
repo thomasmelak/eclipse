@@ -21,10 +21,23 @@ export const fontOf = (id, own = []) => {
 	const mine = own.find((f) => f.id === id);
 	return mine ? ownFont(mine) : (FONTS.find((f) => f.id === id) ?? FONTS[0]);
 };
+const SHEET = 'https://fonts.googleapis.com/css2?family=Anton&family=Instrument+Serif:ital@1&family=Michroma&family=Syne:wght@800&family=Dela+Gothic+One&family=Pirata+One&family=Silkscreen&family=Noto+Sans+Ethiopic:wght@500&family=Noto+Serif+Ethiopic:wght@500&display=swap';
+const sheets = new WeakMap();
+/** The faces that are not part of the site itself. They are asked for once the page is on screen, never before it. */
+export function addSheet(doc) {
+	if (!sheets.has(doc)) sheets.set(doc, new Promise((done) => {
+		const link = doc.createElement('link');
+		link.rel = 'stylesheet';
+		link.href = SHEET;
+		link.onload = link.onerror = done;
+		doc.head.append(link);
+	}));
+	return sheets.get(doc);
+}
 const faces = new WeakMap();
-/** The controls and the projector are separate pages, so each has to be given the crew's own typefaces. */
+/** Get a typeface ready to be used. The controls and the projector are separate pages, so each has to be given its own. */
 export function addFace(font, doc = document) {
-	if (!font.src) return Promise.resolve();
+	if (!font.src) return addSheet(doc);
 	if (!faces.has(doc)) faces.set(doc, new Map());
 	const have = faces.get(doc);
 	if (!have.has(font.id)) {
@@ -46,4 +59,3 @@ export async function readFont(file) {
 	await addFace(ownFont(own));
 	return own;
 }
-export const FONT_HREF = 'https://fonts.googleapis.com/css2?family=Unbounded:wght@300;400;500&family=Inter+Tight:wght@500;600&family=Anton&family=Instrument+Serif:ital@1&family=Michroma&family=Syne:wght@800&family=Dela+Gothic+One&family=Pirata+One&family=Silkscreen&family=Noto+Sans+Ethiopic:wght@500&family=Noto+Serif+Ethiopic:wght@500&display=swap';

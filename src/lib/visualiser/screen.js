@@ -63,12 +63,15 @@ export function mountScreen(root, { deskUrl = '../' } = {}) {
 	document.addEventListener('visibilitychange', stayAwake);
 	stayAwake();
 	show(7000);
-	try { stage = createStage(root.querySelector('canvas'), { frame, settings }); }
-	catch (err) {
+	const sorry = (err) => {
 		console.warn(err);
 		box.classList.add('awake', 'stuck');
 		hint.textContent = "The visualiser needs WebGL2. Turn on hardware acceleration in the browser's settings, then reload.";
-	}
+	};
+	try {
+		stage = createStage(root.querySelector('canvas'), { frame, settings });
+		stage.ready.catch(sorry);
+	} catch (err) { sorry(err); }
 	return () => {
 		stage?.stop();
 		lock?.release();
