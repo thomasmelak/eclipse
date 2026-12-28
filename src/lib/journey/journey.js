@@ -52,14 +52,32 @@ function fbm(x, y, oct = 5) {
 const nextTurn = () => (globalThis.scheduler?.yield ? scheduler.yield() : new Promise((go) => { const c = new MessageChannel(); c.port1.onmessage = go; c.port2.postMessage(0); }));
 function pacer(signal, ms = 5) {
 	let since = performance.now();
-	return {
-		tired: () => performance.now() - since > ms,
-		async breathe() {
-			await nextTurn();
-			signal?.throwIfAborted();
-			since = performance.now();
-		}
-	};
+	const tired = () => performance.now() - since > ms;
+	async function breathe() {
+		await nextTurn();
+		signal?.throwIfAborted();
+		since = performance.now();
+	}
+	return { tired, breathe, pause: () => (tired() ? breathe() : undefined) };
+}
+/** What computeVertexNormals does, but with pauses, for the big sheets of land. */
+export async function shade(geometry, pause) {
+	const pos = geometry.attributes.position.array, idx = geometry.index.array, out = geometry.attributes.normal.array.fill(0);
+	for (let i = 0; i < idx.length; i += 3) {
+		if (i % 6144 === 0) await pause();
+		const a = idx[i] * 3, b = idx[i + 1] * 3, c = idx[i + 2] * 3;
+		const ux = pos[c] - pos[b], uy = pos[c + 1] - pos[b + 1], uz = pos[c + 2] - pos[b + 2];
+		const vx = pos[a] - pos[b], vy = pos[a + 1] - pos[b + 1], vz = pos[a + 2] - pos[b + 2];
+		const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+		out[a] += x; out[a + 1] += y; out[a + 2] += z;
+		out[b] += x; out[b + 1] += y; out[b + 2] += z;
+		out[c] += x; out[c + 1] += y; out[c + 2] += z;
+	}
+	for (let i = 0; i < out.length; i += 3) {
+		if (i % 12288 === 0) await pause();
+		const l = Math.hypot(out[i], out[i + 1], out[i + 2]) || 1;
+		out[i] /= l; out[i + 1] /= l; out[i + 2] /= l;
+	}
 }
 const ss = THREE.MathUtils.smoothstep;
 const clamp = THREE.MathUtils.clamp;
@@ -583,7 +601,7 @@ function makeAddisSkyline(random, lights) {
 // ------------------------------------------------------------ stage
 /** Resolves once the world is built and its first picture can be drawn. Aborting signal stops it at any point, also later. */
 export async function createJourney(canvas, { labels = null, pixelRatio = Math.min(devicePixelRatio, 2), beat = null, bands = null, vanUrl = null, vanFallbackUrl = null, signal = null } = {}) {
-	const { tired, breathe } = pacer(signal);
+	const { tired, breathe, pause } = pacer(signal);
 	const themed = [];
 	const themeMat = (material, light) => (themed.push({ material, light, dark: material.color.clone() }), material);
 	// without a graphics card every picture is drawn by the processor and takes it a good while. Then the world is a
@@ -592,6 +610,7 @@ export async function createJourney(canvas, { labels = null, pixelRatio = Math.m
 	let context = canvas.getContext('webgl2', { ...wants, failIfMajorPerformanceCaveat: true }), calm = !context;
 	context ??= canvas.getContext('webgl2', { ...wants, antialias: false });
 	if (!context) throw new Error('WebGL2 is not available');
+	await breathe();
 	const card = context.getExtension('WEBGL_debug_renderer_info');
 	calm ||= !!card && /swiftshader|llvmpipe|software|basic render/i.test(context.getParameter(card.UNMASKED_RENDERER_WEBGL));
 	const renderer = new THREE.WebGLRenderer({ canvas, context });
@@ -646,6 +665,7 @@ export async function createJourney(canvas, { labels = null, pixelRatio = Math.m
 	const cam = new THREE.PerspectiveCamera(28, 1, 0.1, 900);
 	const random = rng(7);
 
+	await breathe();
 	const sky = new THREE.Mesh(new THREE.SphereGeometry(800, 48, 24), skyMaterial());
 	sky.renderOrder = -1;
 	scene.add(sky);
@@ -669,11 +689,9 @@ export async function createJourney(canvas, { labels = null, pixelRatio = Math.m
 			const x = pos.getX(i) + (xa + xb) / 2;
 			pos.setXYZ(i, x, heightAt(x, z), z);
 		}
-		await breathe();
-		geo.computeVertexNormals();
+		await shade(geo, pause);
 		geo.deleteAttribute('uv');
 		scene.add(new THREE.Mesh(geo, land));
-		await breathe();
 	}
 	// past Langano: a coarse sheet of far land, mostly lake, with the mountains on the far shore
 	for (const [xa, xb, za, zb] of [[600, 1700, -470, -179], [L + 259, 1700, -180, 26]]) {
@@ -685,7 +703,7 @@ export async function createJourney(canvas, { labels = null, pixelRatio = Math.m
 			const x = pos.getX(i) + (xa + xb) / 2, z = pos.getZ(i) + (za + zb) / 2;
 			pos.setXYZ(i, x, heightAt(x, z), z);
 		}
-		geo.computeVertexNormals();
+		await shade(geo, pause);
 		geo.deleteAttribute('uv');
 		scene.add(new THREE.Mesh(geo, land));
 	}
@@ -916,7 +934,7 @@ export async function createJourney(canvas, { labels = null, pixelRatio = Math.m
 	await breathe();
 	// the bus
 	// the procedural van shows straight away; the accurate model replaces it once it has loaded
-	let bus = createBus({ lower: '#121212', upper: '#ece6d9', envIntensity: 0.55, rackLuggage: true });
+	let bus = await createBus({ lower: '#121212', upper: '#ece6d9', envIntensity: 0.55, rackLuggage: true, pause });
 	scene.add(bus);
 	// at night the bus is a party: coloured light inside, spilling onto the road
 	const party = createParty();

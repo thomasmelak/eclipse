@@ -12,12 +12,14 @@ const WHEELBASE = 2.4;
 const BELT = 1.08; // two-tone line
 const V_BOTTOM = 0.6; // tip of the V on the nose
 
-export function createBus({
+/** pause is called between the parts, so whoever asks for a bus can spread the work out. */
+export async function createBus({
 	lower = '#c8442b',
 	upper = '#f1e6cf',
 	rackLuggage = true,
 	envIntensity = 1,
-	iridescence = 0
+	iridescence = 0,
+	pause = () => {}
 } = {}) {
 	const bus = new THREE.Group();
 	bus.name = 'camper-bus';
@@ -46,6 +48,7 @@ export function createBus({
 	const dark = new THREE.MeshStandardMaterial({ color: '#0a0a0a', roughness: 1 });
 	const seamLine = new THREE.MeshStandardMaterial({ color: '#2a1a14', roughness: 1 });
 
+	await pause();
 	// ---------- shell: side profile extruded across the width, bevelled for soft edges
 	const b = 0.14; // bevel
 	const x0 = -L / 2 + b, x1 = L / 2 - b;
@@ -65,10 +68,11 @@ export function createBus({
 		bevelEnabled: true,
 		bevelThickness: b,
 		bevelSize: b,
-		bevelSegments: 10,
-		curveSegments: 48
+		bevelSegments: 6,
+		curveSegments: 24
 	});
 	shellGeo.translate(0, 0, -(W - 2 * b) / 2);
+	await pause();
 	shellGeo.computeVertexNormals();
 	const shell = new THREE.Mesh(shellGeo, paint);
 	shell.castShadow = true;
@@ -78,6 +82,7 @@ export function createBus({
 	const halfW = W / 2;
 	const side = halfW + 0.003;
 
+	await pause();
 	// ---------- wheel wells (dark recesses the tyres sit in)
 	for (const x of [WHEELBASE / 2, -WHEELBASE / 2]) {
 		for (const z of [side, -side]) {
@@ -88,6 +93,7 @@ export function createBus({
 		}
 	}
 
+	await pause();
 	// ---------- side windows with rubber seals
 	const winY = 1.43, winH = 0.36;
 	const sideWins = [
@@ -98,6 +104,7 @@ export function createBus({
 		[-1.5, 0.42]
 	];
 	for (const [x, w] of sideWins) {
+		await pause();
 		for (const z of [side, -side]) {
 			addPane(body, x, winY, z, w, winH, z > 0 ? 0 : Math.PI, glass, rubber);
 		}
@@ -105,6 +112,7 @@ export function createBus({
 	// rear window
 	addPane(body, -L / 2 - 0.005, 1.46, 0, 0.9, 0.3, -Math.PI / 2, glass, rubber);
 
+	await pause();
 	// ---------- the split windshield, tilted to follow the nose
 	const upperPaint = new THREE.MeshPhysicalMaterial({ color: upper, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: envIntensity });
 	for (const z of [0.34, -0.34]) {
@@ -133,6 +141,7 @@ export function createBus({
 		body.add(trim);
 	}
 
+	await pause();
 	// ---------- nose: badge ring (left blank), headlights, indicators, vent
 	const badge = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.018, 16, 48), chrome);
 	badge.position.set(L / 2 + 0.005, 0.98, 0);
@@ -159,6 +168,7 @@ export function createBus({
 	vent.position.set(L / 2 + 0.035, 1.24, 0);
 	body.add(vent);
 
+	await pause();
 	// ---------- rear: engine louvres, tail lights, engine lid seam
 	for (const z of [side, -side]) {
 		for (let i = 0; i < 9; i++) {
@@ -188,6 +198,7 @@ export function createBus({
 	plate.position.set(-L / 2 - 0.12, 0.58, 0);
 	body.add(plate);
 
+	await pause();
 	// ---------- doors: seams, handles, hinges
 	const seamMat = new THREE.MeshStandardMaterial({ color: '#2a1a14', roughness: 1 });
 	const seams = [
@@ -211,6 +222,7 @@ export function createBus({
 		}
 	}
 
+	await pause();
 	// ---------- mirrors
 	for (const z of [1, -1]) {
 		const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.32, 8), chrome);
@@ -227,6 +239,7 @@ export function createBus({
 		body.add(face);
 	}
 
+	await pause();
 	// ---------- bumpers with over-riders
 	for (const x of [L / 2 + 0.06, -L / 2 - 0.06]) {
 		const bar = new THREE.Mesh(new RoundedBoxGeometry(0.09, 0.11, W + 0.05, 4, 0.04), chrome);
@@ -240,6 +253,7 @@ export function createBus({
 		}
 	}
 
+	await pause();
 	// ---------- roof rack + luggage
 	const rack = new THREE.Group();
 	rack.position.y = H + 0.06;
@@ -291,10 +305,12 @@ export function createBus({
 	}
 	body.add(rack);
 
+	await pause();
 	// ---------- wheels
 	const wheels = [];
 	for (const x of [WHEELBASE / 2, -WHEELBASE / 2]) {
 		for (const z of [halfW - 0.12, -(halfW - 0.12)]) {
+			await pause();
 			const wheel = createWheel(tireMat, whitewall, chrome);
 			wheel.position.set(x, WHEEL_R, z);
 			if (z < 0) wheel.rotation.y = Math.PI;

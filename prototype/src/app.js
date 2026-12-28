@@ -364,7 +364,6 @@ const views = {
 			${footer()}`,
 			mount(root) {
 				journeyEl = root.querySelector('.journey');
-				onScroll();
 			}
 		};
 	},
@@ -823,9 +822,10 @@ function render({ keepUi = false } = {}) {
 	if (sheet) sheet.insertAdjacentHTML('afterbegin', '<a class="to-road" href="#/"><span aria-hidden="true">✕</span>Back to the road</a>');
 	view.mount?.(app);
 	if (sameView) scrollTo(0, y);
-	else scrollTo(0, 0);
+	else if (y) scrollTo(0, 0);
 	current = view;
-	aimWorld();
+	if (world) aimWorld();
+	else requestAnimationFrame(aimWorld); // measuring the page can wait until the browser lays it out anyway
 	syncSoundUi();
 }
 /** Take the camera to where this page is on the road. */
