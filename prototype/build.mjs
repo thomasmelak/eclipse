@@ -39,7 +39,7 @@ for (const f of r.outputFiles) {
 // its source with the SvelteKit site (src/lib/visualiser).
 const look = readFileSync('../src/lib/visualiser/visualiser.css', 'utf8');
 for (const [entry, dir, root, title, description] of [
-	['src/visualiser-desk.js', 'dist/visualiser', '../', 'Eclipse visualiser', 'Live visuals for the Eclipse festival. Five scenes follow the music through a microphone and play on a projector, with your own text and sponsor logos.'],
+	['src/visualiser-desk.js', 'dist/visualiser', '../', 'Eclipse visualiser', 'Live visuals for the Eclipse festival. Six scenes follow the music through a microphone and play on a projector, with your own text and sponsor logos.'],
 	['src/visualiser-screen.js', 'dist/visualiser/screen', '../../', 'Eclipse visualiser, projector', 'The projector window of the Eclipse visualiser. Open the controls on another screen to run it.']
 ]) {
 	mkdirSync(dir, { recursive: true });

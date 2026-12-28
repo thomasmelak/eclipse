@@ -16,6 +16,6 @@
 	});
 </script>
 
-<svelte:head><title>Eclipse visualiser</title><meta name="description" content="Live visuals for the Eclipse festival. Five scenes follow the music through a microphone and play on a projector, with your own text and sponsor logos." /></svelte:head>
+<svelte:head><title>Eclipse visualiser</title><meta name="description" content="Live visuals for the Eclipse festival. Six scenes follow the music through a microphone and play on a projector, with your own text and sponsor logos." /></svelte:head>
 
 <div bind:this={root}></div>

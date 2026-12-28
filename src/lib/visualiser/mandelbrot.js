@@ -128,8 +128,13 @@ vec4 ring(int k, vec2 at, out vec4 along){
 }
 float edge(int k, vec2 at){
 	vec2 uv = vec2(at.x, (at.y * uRings[k].x + uRings[k].y) / uRings[k].z);
-	return k == 0 ? textureLod(uS0, uv, 0.).b : k == 1 ? textureLod(uS1, uv, 0.).b : k == 2 ? textureLod(uS2, uv, 0.).b : k == 3 ? textureLod(uS3, uv, 0.).b
-		: k == 4 ? textureLod(uS4, uv, 0.).b : k == 5 ? textureLod(uS5, uv, 0.).b : textureLod(uS6, uv, 0.).b;
+	if (k == 0) return textureLod(uS0, uv, 0.).b;
+	if (k == 1) return textureLod(uS1, uv, 0.).b;
+	if (k == 2) return textureLod(uS2, uv, 0.).b;
+	if (k == 3) return textureLod(uS3, uv, 0.).b;
+	if (k == 4) return textureLod(uS4, uv, 0.).b;
+	if (k == 5) return textureLod(uS5, uv, 0.).b;
+	return textureLod(uS6, uv, 0.).b;
 }
 // the notes go up and down again in sixteens
 vec2 pluck(int note){ note &= 15; return uStrings[note < ${STRINGS} ? note : 16 - note]; }
@@ -147,6 +152,7 @@ void main(){
 	float part = level - float(k);
 	while (k < ${LEVELS - 1} && !ready(k, at.y)) { k++; part = 0.; }
 	vec4 t, t2, s = ring(k, at, t);
+	float here = s.b;
 	if (part > 0. && k < ${LEVELS - 1} && ready(k + 1, at.y)) { s = mix(s, ring(k + 1, at, t2), part); t = mix(t, t2, part); }
 	float px = r * exp2(3. - 15. * s.b) * uPy; // how many pixels away the edge of the set is
 
@@ -162,8 +168,8 @@ void main(){
 	if (open < 1.) {
 		float unit = uRings[k].x, one = r * uPy / unit, wide = max(1., 1. / one); // how many pixels a point of these rings is
 		vec2 e = vec2(wide / (2. * PI * unit), wide / unit), out_ = p / r;
-		vec2 rise = vec2(edge(k, at + vec2(e.x, 0.)) - edge(k, at - vec2(e.x, 0.)), edge(k, at - vec2(0., e.y)) - edge(k, at + vec2(0., e.y)));
-		vec2 tilt = (rise.x * vec2(-out_.y, out_.x) + rise.y * out_) * 5.2 * max(px, .5 * one) / max(one, 1.);
+		vec2 rise = vec2(edge(k, at + vec2(e.x, 0.)), edge(k, at - vec2(0., e.y))) - here;
+		vec2 tilt = (rise.x * vec2(-out_.y, out_.x) + rise.y * out_) * 10.4 * max(px, .5 * one) / max(one, 1.);
 		float lit = dot(tilt, vec2(-.6, .8)) / (1. + .3 * dot(tilt, tilt));
 		float near = log2(max(px, 1e-4)), ridge = smoothstep(3., -5.5, near), core = smoothstep(-5., -10., near);
 		// the colour also turns slowly with the number of steps, and so does the note that lights it up
