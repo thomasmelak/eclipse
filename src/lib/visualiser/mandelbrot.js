@@ -24,7 +24,7 @@ uniform sampler2D uOrbit, uCoarse;
 uniform float uWide, uRow, uFar, uTurn; // points in a ring, the first ring here, its radius, and how it is turned
 uniform vec2 uShift, uBody; // from the known path to the centre of the dive, and the size of the copy
 uniform vec4 uKnown;
-uniform int uSet, uPeriod, uMost;
+uniform int uSet, uPeriod, uMost, uSamples;
 layout(location = 0) out vec4 o;
 layout(location = 1) out vec4 oString;
 const float TURN = 6.28318530718;
@@ -77,12 +77,15 @@ void main(){
 	oString = vec4(0.);
 	if (row > uKnown.y && row < uKnown.z && textureLod(uCoarse, vec2(at.x / uWide, row / uKnown.w), 0.).a > .999) { o = vec4(.5, .5, 1., 1.); oString = vec4(.5); return; }
 	o = vec4(0.);
-	look(at + vec2(.125, .375), o, oString);
-	look(at + vec2(-.375, .125), o, oString);
-	look(at + vec2(.375, -.125), o, oString);
-	look(at + vec2(-.125, -.375), o, oString);
-	o *= .25;
-	oString *= .25;
+	bool four = uSamples > 2;
+	look(at + vec2(.125, four ? .375 : .25), o, oString);
+	look(at - vec2(.125, four ? .375 : .25), o, oString);
+	if (four) {
+		look(at + vec2(-.375, .125), o, oString);
+		look(at + vec2(.375, -.125), o, oString);
+	}
+	o /= float(uSamples);
+	oString /= float(uSamples);
 }`;
 
 const PICTURE = `
@@ -126,19 +129,20 @@ void main(){
 	// Where a copy takes over as the next whole set, each string thins out into the lace, and the new set's strings grow out of it, in a shade of their own
 	float away = at.y - uNext, grown = smoothstep(.05, 1.3, abs(away)) * .62;
 	float open = smoothstep(4., 7., px) * (1. - smoothstep(grown - w, grown + w, abs(c)) * smoothstep(.52, .42, grown)) * smoothstep(0., .08, grown);
-	vec3 shade = mix(uHot, uGlow, mix(uTints.x, uTints.y, smoothstep(-1.4, 1.4, away)));
+	vec3 shade = mix(uHot, uGlow, mix(uTints.x, uTints.y, smoothstep(-4., 3., away)));
 	vec3 col = mix(shade * (.15 + .2 * uLoud + .1 * uHit), uDeep * .55, open);
 
 	int note = int(mod(number, 16.));
 	vec2 swing = uStrings[note < ${STRINGS} ? note : 16 - note];
-	float when = swing.y + number * 1.7, wide = .44 * swing.x * smoothstep(.24, .09, w); // the shortest are stiff
-	float shape = (sin(a) * cos(when) + .3 * sin(2. * a) * cos(2. * when + 1.) + .14 * sin(3. * a) * cos(3. * when)) / 1.2;
-	float slope = wide * .69 * (cos(a) * cos(when) + .6 * cos(2. * a) * cos(2. * when + 1.)) / 1.2;
-	float line = 1. - smoothstep(.7, 1.7, abs(c - wide * shape) / (w * sqrt(1. + slope * slope)));
+	// it never swings so far that its line would touch the next one's half of the gap, so the shortest are stiff
+	float when = swing.y + float(note) * 1.7, wide = swing.x * clamp(.5 - 3.5 * w, 0., .43);
+	vec3 bend = vec3(.7, .21, .09), sway = bend * vec3(cos(when), cos(2. * when + 1.), cos(3. * when)), wave = vec3(sin(a), sin(2. * a), sin(3. * a));
+	float slope = wide * .69 * dot(sway, vec3(1., 2., 3.) * cos(vec3(1., 2., 3.) * a));
+	float line = 1. - smoothstep(.7, 1.7, abs(c - wide * dot(sway, wave)) / (w * sqrt(1. + slope * slope)));
 	// it moves faster than a picture can show, so it also leaves a veil as wide as its swing, denser where it turns round
-	float reach = wide * abs(sin(a)), veil = reach > w ? smoothstep(reach + w, reach, abs(c)) * (.25 + .75 * pow(min(abs(c) / reach, 1.), 4.)) * min(1., w * 9. / reach + .12) : 0.;
+	float reach = wide * dot(bend, abs(wave)), veil = smoothstep(reach + w, reach, abs(c)) * smoothstep(w, 3. * w, reach) * (.3 + .7 * pow(min(abs(c) / max(reach, .001), 1.), 4.));
 	vec3 ink = mix(mix(uGlow, uLine, .55), uLine, smoothstep(0., .5, swing.x));
-	col += open * ink * (line * (.34 + .22 * uLoud + 1.1 * swing.x) + veil * (.1 + .5 * uTrails) * swing.x);
+	col += open * ink * (line * (.34 + .22 * uLoud + 1.1 * swing.x) + veil * (.08 + .5 * uTrails) * swing.x);
 	col *= 1. - s.a;
 
 	float grain = .5 * s.b + .35 * noise(vec3(p * 9., 2.)) + .15 * s.r;
@@ -153,8 +157,8 @@ export function mandelbrot(G) {
 	const rings = G.program(QUAD, RINGS), picture = G.program(QUAD, COMMON + PICTURE);
 	const orbit = G.texture(LONGEST, PATHS, gl.RG32F, gl.RG, gl.FLOAT, new Float32Array(LONGEST * PATHS * 2), { filter: gl.NEAREST }), drawn = [];
 	// How much work a frame may take, in steps. A fast fall then costs sharpness for a moment and never speed
-	const budget = G.slow ? 1.5e6 : G.small ? 2.5e6 : 5e6;
-	let levels = [], wide = 0, reach = 0, dive = null;
+	const budget = G.slow ? 1.5e6 : G.small ? 2.5e6 : 4e6;
+	let levels = [], wide = 0, reach = 0, dive = null, was = null, fine = true;
 
 	/** Put the path of this set where the shader can follow it, and say in which row. */
 	function pathOf(s) {
@@ -214,7 +218,7 @@ export function mandelbrot(G) {
 			rings.use({
 				uOrbit: orbit, uCoarse: c ? c.kept.tex : orbit, uKnown: known, uWide: l.across, uRow: y,
 				uFar: Math.exp(s.zero - top), uTurn: mod(s.turn, 2 * Math.PI), uShift: s.shift, uBody: s.body,
-				uSet: pathOf(s), uPeriod: s.period, uMost: Math.round(900 + s.period * 60 * Math.min(1, Math.max(0, along(s, top) - 0.5) / 0.4))
+				uSamples: fine ? 4 : 2, uSet: pathOf(s), uPeriod: s.period, uMost: Math.round(900 + s.period * 60 * Math.min(1, Math.max(0, along(s, top) - 0.5) / 0.4))
 			});
 			G.quad();
 			a += n;
@@ -222,11 +226,14 @@ export function mandelbrot(G) {
 	}
 	const scene = {
 		busy: false,
-		draw(u, target, f) {
+		draw(u, target, f, dt) {
 			dive = f.way;
 			const depth = f.dive, tall = u.uPy, far = Math.hypot(((u.uRes[0] / u.uRes[1]) * u.uZoom) / 2, u.uZoom / 2);
 			fit(tall, far);
-			let left = budget;
+			// while a drop throws the camera forward, what is worked out now has left the picture a moment later, so it may be a little rougher
+			fine = was === null || !(depth - was > 1.1 * dt);
+			was = depth;
+			let left = budget * (fine ? 1 : 0.6);
 			scene.busy = false;
 			for (let k = LEVELS - 1; k >= 0; k--) {
 				const l = levels[k], one = l.per / tall; // where one point is one pixel
@@ -236,7 +243,7 @@ export function mandelbrot(G) {
 				room(l, Math.ceil(Math.log(Math.max(reach, one) / inner) * l.per) + 8);
 				if (b <= l.lo || a >= l.hi) l.lo = l.hi = a;
 				const some = (n, row) => {
-					const each = l.across * steps(row / l.per);
+					const each = l.across * steps(row / l.per) * (fine ? 1 : 0.5);
 					n = Math.min(n, Math.max(k >= ROUGH ? n : 0, Math.floor(left / each)));
 					left -= n * each;
 					return n;

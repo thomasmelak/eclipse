@@ -10,7 +10,7 @@ const div = ([a, b], [c, d]) => { const n = c * c + d * d; return [(a * c + b * 
 const size = ([a, b]) => Math.hypot(a, b);
 const smooth = (a, b, v) => { const x = Math.min(1, Math.max(0, (v - a) / (b - a))); return x * x * (3 - 2 * x); };
 
-export const LONGEST = 56; // steps before the middle of a copy repeats, at most. Every point costs a multiple of this
+export const LONGEST = 48; // steps before the middle of a copy repeats, at most. Every point costs a multiple of this
 const HANDOVER = 0.14; // where a set takes over from the copy in the one before, as a distance from the middle of the dive
 
 // places to begin, so that the first picture never has to wait for a search
