@@ -86,10 +86,10 @@ void main(){
 		vec3 L = normalize(uRight * .75 + uUp * .62 + uAhead * .1);
 		float sun = max(dot(n, L), 0.);
 		if (sun > 0.) {
-			float x = (e * 3. + .02 * uHeight) * (.6 + .9 * luck), lit = 1.;
+			float x = (e * 3. + .02 * uHeight) * (.75 + .6 * luck), lit = 1.;
 			for (int i = 0; i < uCare; i++) {
 				float g = bulb(p + n * e * 2. + L * x, 5, no);
-				lit = min(lit, 9. * g / x);
+				lit = min(lit, 7. * g / x);
 				x += clamp(g, .25 * x, 1.6 * x);
 				if (lit < .02 || x > 1.2) break;
 			}
@@ -125,8 +125,8 @@ void main(){
 	// the rays that fell nearest to this pixel, and how near they came to its middle
 	vec2 here = gl_FragCoord.xy / uRes * uRays, size_ = uRes / uRays;
 	ivec2 at = ivec2(here), top = ivec2(uRays) - 1;
-	vec3 mid = vec3(0.), sum = vec3(0.), sum2 = vec3(0.);
-	float t = 99., all_ = 0., before = 0., most = 0., least = 1.; // before: how much of this pixel is land in front of the text
+	vec3 mid = vec3(0.), soft = vec3(0.), sum = vec3(0.), sum2 = vec3(0.);
+	float t = 99., all_ = 0., weight = 0., before = 0., most = 0., least = 1.; // before: how much of this pixel is land in front of the text
 	for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
 		ivec2 i = at + ivec2(x, y);
 		vec4 c = texelFetch(uNew, clamp(i, ivec2(0), top), 0);
@@ -135,16 +135,20 @@ void main(){
 		float w = exp(-dot(off, off) * 2.3) + 1e-5;
 		mid += s * w;
 		all_ += w;
+		float v = exp(-dot(off, off) * .55);
+		soft += s * v;
+		weight += v;
 		sum += s;
 		sum2 += s * s;
 		t = min(t, c.a);
 		float near = step(c.a, uFoot);
-		before += near * w;
+		before += near * v;
 		most = max(most, near);
 		least = min(least, near);
 	}
 	mid /= all_;
-	before /= all_;
+	soft /= weight;
+	before /= weight;
 	sum /= 9.;
 	vec3 wide = sqrt(max(sum2 / 9. - sum * sum, 0.)) * 1.25;
 	// where this point was in the last frame
@@ -153,7 +157,10 @@ void main(){
 	vec2 uv = vec2(dot(p, uWas[1]), dot(p, uWas[2])) / max(z, 1e-4) * LENS / (vec2(uRes.x / uRes.y, 1.) * uZoom) + .5;
 	float fresh = z > 0. && uv == clamp(uv, 0., 1.) ? mix(1., .16 * min(all_, 1.) + .004, uKeep) : 1.;
 	vec4 was = fresh < 1. ? old(uv) : vec4(0.);
-	o = vec4(max(mix(clamp(was.rgb, sum - wide, sum + wide), mid, fresh), 0.), mix(clamp(was.a, least, most), before, fresh));
+	vec3 like = clamp(was.rgb, sum - wide, sum + wide);
+	// something that was hidden a moment ago has no past, and what rushes by has little, so those start from the rays around them, softly
+	float lost = fresh < 1. ? max(smoothstep(.04, .3, length(was.rgb - like)), .8 * smoothstep(3., 14., length((uv - gl_FragCoord.xy / uRes) * uRes))) : 1.;
+	o = vec4(max(mix(like, mix(mid, soft, lost), max(fresh, .5 * lost)), 0.), mix(clamp(was.a, least, most), before, max(fresh, .5 * lost)));
 }`;
 const SHOW = COMMON + `
 const float FOOT = ${FOOT};
