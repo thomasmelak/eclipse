@@ -112,14 +112,6 @@
 
 <section class="band-section">
 	<div class="split">
-		<h2 class="title">Put the eclipse on a wall</h2>
-		<p>The visualiser listens to the music through your microphone and draws the lake, the Rift and the eclipse in time with it. Run the controls on your laptop and the picture on a projector.</p>
-	</div>
-	<div class="row"><a class="btn" href="/visualiser" target="_blank">Open visualiser</a></div>
-</section>
-
-<section class="band-section">
-	<div class="split">
 		<h2 class="title">Who carries it</h2>
 		<p>A lake has no power and no water. All of it arrives on a truck. <span class="muted">Names are placeholders.</span></p>
 	</div>

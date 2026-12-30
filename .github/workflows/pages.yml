@@ -3,7 +3,7 @@ name: Publish prototype to GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ['prototype/**', 'src/lib/visualiser/**', 'src/lib/journey/sound.js', 'src/lib/fonts.css', 'static/fonts/**', '.github/workflows/pages.yml']
+    paths: ['prototype/**', 'src/lib/fonts.css', 'static/fonts/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
